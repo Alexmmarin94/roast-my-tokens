@@ -1,0 +1,62 @@
+name: Desktop downloads
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: macos-15
+            target: --mac --arm64
+            file: desktop-release/*.zip
+          - runner: macos-15-intel
+            target: --mac --x64
+            file: desktop-release/*.zip
+          - runner: windows-latest
+            target: --win --x64
+            file: desktop-release/*.exe
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm run policies:check
+      - run: npm run typecheck
+      - run: npm test
+      - run: npm run build:desktop
+      - run: npx electron-builder ${{ matrix.target }} --publish never
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+      - run: node --test tests/desktop.smoke.ts
+      - uses: actions/upload-artifact@v4
+        with:
+          name: desktop-${{ matrix.runner }}
+          path: ${{ matrix.file }}
+          if-no-files-found: error
+
+  publish:
+    if: github.ref_type == 'tag'
+    needs: package
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: desktop-*
+          merge-multiple: true
+          path: downloads
+      - run: gh release create "$GITHUB_REF_NAME" downloads/* --repo "$GITHUB_REPOSITORY" --verify-tag --generate-notes --title "RoastMyTokens $GITHUB_REF_NAME"
+        env:
+          GH_TOKEN: ${{ github.token }}

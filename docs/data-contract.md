@@ -8,3 +8,5 @@ Portable exports use `Dataset` version 1, validated in `packages/domain/data.ts`
 - **Reconciliation.** For mixed rollouts, use records with confirmed ownership and any distinguishable legacy prefix. A descendant session with unclear boundaries contributes no ambiguous legacy deltas. Use one rollout per session and one source per ranking. Agents receive a separate category when their own activity is identifiable.
 - **Coverage.** Gaps stay empty in the chart. Totals for observed days include the available records. Quota series preserve observation points and leave disconnects unconnected.
 - **Catalog and reports.** The engine assembles evidence before applying a template. Rules and sources have versions and scopes. Current reports run on demand and show the applicable catalog version. Rate scenarios use compatible units and require verified records and effective conditions.
+
+Opt-in roast evidence contains only a task category, session ID, and turn ID. It lives in memory and joins to the same turn’s observed usage. Raw prompts are not persisted or sent to external services. Older events may lack a turn ID and then cannot support a task-level recommendation.

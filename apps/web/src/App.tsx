@@ -1,15 +1,18 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Activity, ArrowDownRight, ArrowLeft, ArrowRight, BarChart3, CalendarClock, ChevronDown, ChevronRight, CircleHelp, Clock3, Database, EyeOff, Flame, Gauge, LayoutDashboard, Maximize, Minimize, RefreshCw, Settings2, Sparkles } from 'lucide-react';
+import { Activity, ArrowDownRight, ArrowLeft, ArrowRight, BarChart3, CalendarClock, ChevronDown, ChevronRight, Clock3, Database, EyeOff, Flame, Gauge, LayoutDashboard, Maximize, Minimize, RefreshCw, Settings2 } from 'lucide-react';
 import { catalog, modelName, validateCatalog } from '../../../packages/policies/catalog.ts';
 import { estimatePace, latestWindows, periodInterval, periods, quotaSegment, rankings, tokenBuckets, within } from '../../../packages/domain/analytics.ts';
 import type { Period } from '../../../packages/domain/analytics.ts';
 import { emptyData, importMetadata, mergeData, totalTokens } from '../../../packages/domain/data.ts';
 import type { Availability, Dataset, Quota } from '../../../packages/domain/data.ts';
 import { parseRollout, selectRollouts } from '../../../packages/adapters/rollout.ts';
-import { findRoasts } from '../../../packages/domain/roast.ts';
-import { demoAvailability, demoData } from '../../../fixtures/synthetic/demo.ts';
+import { findRoasts, roastLimit } from '../../../packages/domain/roast.ts';
+import { demoAvailability, demoData, demoTasks } from '../../../fixtures/synthetic/demo.ts';
 import { ActivityChart } from './Charts.tsx';
 import { Settings } from './Settings.tsx';
+import { RoastResults } from './RoastResults.tsx';
+import { taskEvidence } from '../../../packages/domain/tasks.ts';
+import type { TaskEvidence } from '../../../packages/domain/tasks.ts';
 import { clock, coverageHours, decimal, formatDate, formatTokens, integer, pct, productLabels, until, windowLabel } from './format.ts';
 import { localData, readPreference, savedCollection, savePreference } from './storage.ts';
 
@@ -55,14 +58,14 @@ function Ring({ quota }: { quota: Quota | undefined }) {
 export default function App() {
   const [view, setView] = useState<View>(route);
   const [compact, setCompact] = useState(() => route() === '/compact' || readPreference('compact', false));
-  const [mode, setMode] = useState<'demo' | 'local'>(() => readPreference('mode', 'demo'));
+  const [previewMode, setPreviewMode] = useState<'demo' | 'local'>(() => readPreference('mode', 'demo'));
+  const mode = browserDemo ? previewMode : 'local';
   useEffect(() => {
     document.title = `RoastMyTokens · ${view === '/roast' ? 'Roast me' : view === '/compact' ? 'Compact dashboard' : 'Usage dashboard'}`;
   }, [view]);
   const [period, setPeriod] = useState<Period>('week');
   const [roastPeriod, setRoastPeriod] = useState<Period>('week');
-  const [spicy, setSpicy] = useState(false);
-  const [humor, setHumor] = useState(true);
+  const [taskRecords, setTaskRecords] = useState<TaskEvidence[]>([]);
   const [rank, setRank] = useState<'model' | 'thread'>('model');
   const [opened, setOpened] = useState<string | null>(null);
   const [expanded, setExpanded] = useState(() => route() !== '/compact' && !readPreference('compact', false));
@@ -147,7 +150,8 @@ export default function App() {
   }, [mode, availableCollector, captureFiles, captureAccount, refresh]);
 
   const setSource = (value: 'demo' | 'local') => {
-    setMode(value); savePreference('mode', value); setAccountChoice(''); setWindowChoice('');
+    if (browserDemo) { setPreviewMode(value); savePreference('mode', value); }
+    setAccountChoice(''); setWindowChoice('');
   };
   const setPrivate = (value: boolean) => { setPrivateMode(value); savePreference('privacy', value); };
   const setExclusions = (value: string[]) => { setExclude(value); savePreference('excluded', value); };
@@ -202,18 +206,52 @@ export default function App() {
   }, {})).sort((a, b) => b[1] - a[1]);
   const available = mode === 'demo' ? demoAvailability : captureAccount && collection?.status.modelsAt
     && now - collection.status.modelsAt < bundle.app_defaults.stale_after_seconds * 1000 ? collection.status.models : [];
-  const findings = view === '/roast' ? findRoasts(bundle, within(events, roastInterval), available, windowNow) : [];
+  const roastEvents = view === '/roast' ? within(events, roastInterval) : [];
+  const findings = view === '/roast'
+    ? findRoasts(bundle, roastEvents, mode === 'demo' ? demoTasks(roastEvents) : taskRecords, available, windowNow, roastPeriod) : [];
   const displayedAccount = (id: string) => {
     if (id === 'manual:default') return 'Manual account';
     if (id.startsWith('manual:')) return id.slice(7);
     return `Codex account ${id.slice(0, 5).toUpperCase()}`;
   };
   const alias = (id: string) => 'Session ' + id.replace(/^demo-/, '0').slice(-6).toUpperCase();
+  const roastSessions = view === '/roast' ? rankings(roastEvents, 'thread').slice(0, 60).map(row => ({
+    id: row.id, label: `${(!privateMode && row.title) || alias(row.id)} · ${formatDate(row.observedAt, zone, { month: 'short', day: 'numeric' })} ${clock(row.observedAt, zone)}`,
+  })) : [];
   const status = collection?.status;
   const showTitles = !privateMode;
   const updatedAt = quota?.at ?? status?.scanAt;
   const sourceLabel = mode === 'demo' ? 'Simulated data' : (collection?.data.events.length || offlineData.events.length) ? (!collection && offlineKnown ? 'Last saved sessions' : 'Sessions on this device') : imported.events.length ? 'Imported metadata' : 'No sessions imported';
   const displayName = (id: string | null, observedAt: number) => modelName(bundle, id, observedAt, available.find(model => model.id === id)?.name);
+
+  function storeTaskRecords(records: TaskEvidence[]) {
+    setTaskRecords(previous => [...new Map([...previous, ...records].map(record =>
+      [JSON.stringify([record.thread, record.turn, record.kind]), record])).values()]);
+    return records.length;
+  }
+
+  async function analyzeThreads(threads: string[]) {
+    const response = await fetch('/api/analyze', { method: 'POST', credentials: 'same-origin', cache: 'no-store',
+      headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(threads) });
+    if (!response.ok) throw new Error('Selected sessions could not be read.');
+    return storeTaskRecords(taskEvidence.array().parse((await response.json()).tasks));
+  }
+
+  async function analyzeFiles(files: File[]) {
+    if (files.length > 20) throw new Error('Select up to 20 session files at a time.');
+    const candidates = [];
+    for (const file of files) {
+      if (!file.name.toLowerCase().endsWith('.jsonl') || file.size > 64 * 1024 * 1024) throw new Error('Select plain Codex JSONL session files up to 64 MB.');
+      candidates.push(parseRollout(await file.text(), true));
+    }
+    const selected = selectRollouts(candidates);
+    const normalized = selected.flatMap(rollout => rollout.events);
+    if (normalized.length) {
+      setImported(await localData({ version: 1, events: normalized, quotas: [] }));
+      setSource('local');
+    }
+    return storeTaskRecords(selected.flatMap(rollout => rollout.tasks));
+  }
 
   async function importFiles(files: File[]) {
     const rollouts = [];
@@ -251,7 +289,7 @@ export default function App() {
     await savedCollection('clear');
     setOfflineData(emptyData); setOfflineKnown(false);
     setCaptureFiles(false); setCaptureAccount(false); savePreference('captureFiles', false); savePreference('captureAccount', false);
-    setImported(await localData('clear')); setExclusions([]); setSource('local');
+    setImported(await localData('clear')); setExclusions([]); setTaskRecords([]); setSource('local');
   }
   async function changeCatalog(file: File | null) {
     if (!file) {
@@ -284,9 +322,9 @@ export default function App() {
         <a href="/roast" aria-current={view === '/roast' ? 'page' : undefined} onClick={event => { event.preventDefault(); navigate('/roast'); }}><Flame size={15}/> <span>Roast me</span></a>
       </nav>
       <div className="header-actions">
-        <label className="source-select"><i className={mode === 'demo' ? 'demo-dot' : 'local-dot'}/><select aria-label="Data source" value={mode} onChange={event => setSource(event.target.value as 'demo' | 'local')}>
+        {browserDemo && <label className="source-select"><i className={mode === 'demo' ? 'demo-dot' : 'local-dot'}/><select aria-label="Data source" value={mode} onChange={event => setSource(event.target.value === 'demo' ? 'demo' : 'local')}>
           <option value="demo">Demo mode</option><option value="local">Local data</option>
-        </select><ChevronDown size={13}/></label>
+        </select><ChevronDown size={13}/></label>}
         <button type="button" className="icon-btn settings-toggle" onClick={() => setSettings(true)} aria-label="Settings"><Settings2 size={18}/></button>
       </div>
     </div></header>
@@ -295,29 +333,12 @@ export default function App() {
       {view === '/roast' ? <>
         <button className="text-button back-button" type="button" onClick={() => navigate(compact ? '/compact' : '/')}><ArrowLeft size={15}/> Back to dashboard</button>
         <section className="page-heading roast-heading"><div><div className="eyebrow"><Flame size={14}/> Usage review</div>
-          <h1>Roast me<span>.</span></h1><p>Get practical tips based on your usage. Pick how much heat you want.</p></div></section>
-        <section className="roast-controls card"><div><PeriodPicker value={roastPeriod} onChange={setRoastPeriod} roast/><span>{periods.find(item => item.id === roastPeriod)?.detail}</span></div>
-          <div className="segmented" role="group" aria-label="Tone">
-            <button type="button" aria-pressed={humor && !spicy} onClick={() => { setHumor(true); setSpicy(false); }}>Mild</button>
-            <button type="button" aria-pressed={humor && spicy} onClick={() => { setHumor(true); setSpicy(true); }}>Spicy</button>
-            <button type="button" aria-pressed={!humor} onClick={() => setHumor(false)}>Tips only</button>
-          </div></section>
-        {mode === 'demo' && <p className="demo-note"><CircleHelp size={15}/> The demo uses sample sessions and simulated model availability.</p>}
-        {findings.length ? findings.map(finding => <article className="card finding" key={finding.id}>
-          <div className="eyebrow"><Sparkles size={14}/> {finding.model} · {finding.threads} sessions</div>
-          <h2>{humor ? spicy ? finding.spicyPunchline : finding.punchline : 'Try a lower reasoning effort'}</h2>
-          <p>{finding.model} used {integer.format(finding.tokens)} tokens at {finding.effort} effort in this period, accounting for {pct(finding.share * 100)} of the observed total.</p>
-          <div className="finding-tip"><strong>Try this</strong><p>{finding.advice}</p></div>
-          <div className="comparison"><div><small>Observed effort</small><strong>{finding.effort}</strong></div><ArrowRight size={18}/><div><small>Available alternative</small><strong>{finding.alternative}</strong></div></div>
-          <p className="helper">Savings unmeasured · Quality untested</p>
-          <details><summary>How we got this tip <ChevronDown size={13}/></summary><p>This tip uses recorded effort and the settings available in Codex. It suggests an experiment for future low-risk tasks. Rule {finding.id.split(':')[0]} v{finding.version} · Catalog {finding.catalogVersion} · {finding.evidence.length} records.</p>
-            <ul>{finding.sources.map(source => <li key={source.id}><a href={source.url} target="_blank" rel="noreferrer">{new URL(source.url).hostname} · {source.id}</a></li>)}</ul></details>
-        </article>) : <div className="card empty-roast"><Flame size={25}/><h2>{roastInterval ? 'No tip with enough evidence' : 'Cycle start is unknown'}</h2>
-          <p>{!roastInterval ? 'Choose another time range or add a reading with a known cycle start.'
-            : !available.length ? 'We need recorded session effort and a list of the settings you can use in Codex before we can suggest a change.'
-              : 'Try another time range to review more usage.'}</p>
-          {mode === 'local' && !available.length && <button className="button secondary" onClick={() => setSettings(true)}>Check data sources <ArrowRight size={16}/></button>}
-        </div>}
+          <h1>Roast me<span>.</span></h1><p>Big settings, small tasks, and what to try next time.</p></div></section>
+        <section className="roast-controls card"><div><PeriodPicker value={roastPeriod} onChange={setRoastPeriod} roast/><span>{periods.find(item => item.id === roastPeriod)?.detail}</span></div></section>
+        <RoastResults demo={mode === 'demo'} results={findings} limit={roastLimit(roastPeriod)} hasRange={roastInterval != null}
+          zone={zone} threadLabel={id => (!privateMode && data.events.find(event => event.thread === id)?.title) || alias(id)}
+          sessions={roastSessions} collector={Boolean(availableCollector && collection?.status.scanAt)}
+          analyze={analyzeThreads} analyzeFiles={analyzeFiles} clear={() => setTaskRecords([])} hasEvidence={taskRecords.length > 0}/>
       </> : <>
         <section className="page-heading"><div><div className="eyebrow"><Activity size={14}/> Usage dashboard</div>
           <h1>Your usage<span>.</span></h1><p>Track your quota and see where your tokens go.</p></div>

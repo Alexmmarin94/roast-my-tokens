@@ -8,7 +8,7 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { chromium } from 'playwright';
 import { preview } from 'vite';
-import { rolloutFixtures } from '../fixtures/synthetic/contracts.ts';
+import { rolloutFixtures, taskRolloutFixture } from '../fixtures/synthetic/contracts.ts';
 
 async function localPort() {
   const server = createServer().listen(0, '127.0.0.1');
@@ -27,9 +27,8 @@ test('production dashboard works across viewports with local and offline data', 
   const sessions = join(directory, 'sessions');
   await mkdir(sessions);
   const at = Date.now() - 10_000;
-  const fixture = rolloutFixtures(at);
   const file = join(sessions, 'rollout-first.jsonl');
-  await writeFile(file, fixture.text());
+  await writeFile(file, taskRolloutFixture(at, 'synthetic-alpha').text());
   await writeFile(join(sessions, 'rollout-second.jsonl'), rolloutFixtures(at - 500, 'synthetic-beta').text());
   await writeFile(join(sessions, 'rollout-third.jsonl'), rolloutFixtures(at - 800, 'synthetic-gamma').text());
   const port = await localPort();
@@ -73,11 +72,11 @@ test('production dashboard works across viewports with local and offline data', 
       await page.getByRole('button', { name: '30 days', exact: true }).click();
       await page.getByRole('button', { name: 'By conversation' }).click();
       await page.getByRole('button', { name: 'Hide conversation titles' }).click();
-      assert.ok(!(await page.locator('.ranking-list').innerText()).includes('API migration'));
+      await page.getByText('No usage recorded in this period.').waitFor();
       await roastButton.click();
       await page.getByRole('heading', { name: 'Roast me.' }).waitFor();
-      await page.getByRole('button', { name: 'Spicy' }).click();
-      if (Date.now() >= Date.parse('2026-12-04T00:00:00Z')) await page.getByRole('heading', { name: /High effort was supposed to visit/ }).waitFor();
+      await page.getByText('No task-level tips for this period').waitFor();
+      assert.equal(await page.getByRole('combobox', { name: 'Data source' }).count(), 0);
       await page.getByRole('button', { name: 'Back to dashboard' }).click();
 
       await page.getByRole('button', { name: 'Settings', exact: true }).click();
@@ -89,6 +88,7 @@ test('production dashboard works across viewports with local and offline data', 
       await settings.getByText('Manual reading saved.').waitFor();
       await settings.getByRole('button', { name: 'Close settings' }).click();
       await page.getByLabel('32% used').waitFor();
+      await page.getByRole('button', { name: /Session -ALPHA/ }).waitFor();
       await page.reload();
       await page.getByLabel('32% used').waitFor();
       await page.getByRole('button', { name: 'Settings', exact: true }).click();
@@ -103,8 +103,12 @@ test('production dashboard works across viewports with local and offline data', 
       assert.ok((await page.locator('.ranking-list').innerText()).includes('GPT-6.2 Astra'));
       if (Date.now() >= Date.parse('2026-12-04T00:00:00Z')) {
         await page.getByRole('button', { name: 'Roast my usage' }).click();
-        await page.getByText(/3 sessions/).waitFor();
-        await page.getByText('Savings unmeasured', { exact: false }).waitFor();
+        await page.getByText('Analyze task prompts', { exact: true }).click();
+        await page.getByRole('checkbox', { name: /Session -ALPHA/ }).check();
+        await page.getByRole('button', { name: 'Analyze selected sessions' }).click();
+        await page.getByRole('heading', { name: 'You assembled a scientific committee for a quick translation.' }).waitFor();
+        await page.getByText('How we got this tip', { exact: true }).click();
+        await page.getByText('Savings and quality are untested.', { exact: false }).waitFor();
         await page.getByRole('button', { name: 'Back to dashboard' }).click();
       }
       await page.evaluate(async () => { await navigator.serviceWorker.ready; });
@@ -148,9 +152,15 @@ test('browser demo handles imports without collector or third-party requests', {
       await page.goto(origin);
       assert.equal(await page.locator('html').getAttribute('lang'), 'en');
       await page.getByRole('button', { name: 'Roast my usage' }).click();
-      await page.getByRole('heading', { name: 'You and High Effort are on a first-name basis.' }).waitFor();
-      await page.getByRole('button', { name: 'Tips only' }).click();
-      await page.getByRole('heading', { name: 'Try a lower reasoning effort' }).waitFor();
+      await page.getByRole('heading', { name: 'You assembled a scientific committee for a quick translation.' }).waitFor();
+      assert.equal(await page.locator('.finding').count(), 5);
+      await page.getByRole('button', { name: 'Day', exact: true }).click();
+      assert.equal(await page.locator('.finding').count(), 3);
+      for (const range of ['Week', 'Month', 'Cycle']) {
+        await page.getByRole('button', { name: range, exact: true }).click();
+        assert.equal(await page.locator('.finding').count(), 5);
+      }
+      assert.equal(await page.getByRole('group', { name: 'Tone' }).count(), 0);
       await page.getByRole('button', { name: 'Settings', exact: true }).click();
       const dialog = page.getByRole('dialog');
       await dialog.getByText('Browser-only mode. Imports and manual readings stay in this browser.').waitFor();

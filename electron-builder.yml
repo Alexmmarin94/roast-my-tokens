@@ -1,0 +1,24 @@
+appId: com.roastmytokens.app
+productName: RoastMyTokens
+asar: true
+npmRebuild: false
+directories:
+  output: desktop-release
+files:
+  - dist/**
+  - desktop-build/main.mjs
+artifactName: RoastMyTokens-${version}-${os}-${arch}.${ext}
+mac:
+  category: public.app-category.developer-tools
+  target: zip
+  identity: null
+  icon: apps/web/public/icon-512.png
+win:
+  target: nsis
+  icon: apps/web/public/icon-512.png
+nsis:
+  oneClick: true
+  perMachine: false
+linux:
+  category: Development
+  icon: apps/web/public/icon-512.png

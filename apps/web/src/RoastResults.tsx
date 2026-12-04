@@ -1,0 +1,70 @@
+import { useState } from 'react';
+import { ArrowRight, ChevronDown, CircleHelp, Flame, Sparkles } from 'lucide-react';
+import type { findRoasts } from '../../../packages/domain/roast.ts';
+import { clock, formatDate, integer } from './format.ts';
+
+type Props = {
+  demo: boolean; results: ReturnType<typeof findRoasts>; limit: number; hasRange: boolean;
+  zone: string; threadLabel: (thread: string) => string; sessions: { id: string; label: string }[];
+  collector: boolean; analyze: (threads: string[]) => Promise<number>; analyzeFiles: (files: File[]) => Promise<number>;
+  clear: () => void; hasEvidence: boolean;
+};
+
+export function RoastResults({ demo, results, limit, hasRange, zone, threadLabel, sessions, collector, analyze, analyzeFiles, clear, hasEvidence }: Props) {
+  const [selected, setSelected] = useState<string[]>([]);
+  const [message, setMessage] = useState('');
+  const [busy, setBusy] = useState(false);
+  const eligible = selected.filter(id => sessions.some(session => session.id === id));
+  function run(work: () => Promise<number>) {
+    setBusy(true); setMessage('');
+    void work().then(count => setMessage(count ? `Found ${count} task observations.` : 'No supported tasks found in those sessions.'), () =>
+      setMessage('Those sessions could not be analyzed.')).finally(() => setBusy(false));
+  }
+  return <>
+    {demo && <p className="demo-note"><CircleHelp size={15}/> Sample sessions and simulated model availability.</p>}
+    {!demo && <details className="card task-consent">
+      <summary>Analyze task prompts <ChevronDown size={14}/></summary>
+      <p>Choose Codex sessions to review. Only task categories and session and turn IDs stay in memory until you clear them or reload. Prompts stay on this device.</p>
+      {collector && sessions.length > 0 && <fieldset className="task-sessions" disabled={busy}>
+        <legend>Sessions in this period</legend>
+        {sessions.map(item => <label key={item.id}><input type="checkbox" checked={selected.includes(item.id)} disabled={eligible.length >= 20 && !selected.includes(item.id)}
+          onChange={event => setSelected(event.target.checked ? [...selected, item.id] : selected.filter(id => id !== item.id))}/>{item.label}</label>)}
+      </fieldset>}
+      <div className="import-actions">
+        {collector && sessions.length > 0 && <button className="button primary" type="button" disabled={busy || !eligible.length}
+          onClick={() => run(() => analyze(eligible))}>Analyze selected sessions <ArrowRight size={15}/></button>}
+        <label className="button secondary file-input">Analyze session files <input aria-label="Analyze session files" type="file" accept=".jsonl" multiple disabled={busy}
+          onChange={event => {
+            const files = [...(event.target.files ?? [])];
+            if (files.length) run(() => analyzeFiles(files));
+            event.target.value = '';
+          }}/></label>
+        {hasEvidence && <button className="button secondary" type="button" disabled={busy}
+          onClick={() => { clear(); setSelected([]); setMessage('Task evidence cleared.'); }}>Clear task evidence</button>}
+      </div>
+      {(message || busy) && <p role="status">{busy ? 'Reading selected sessions…' : message}</p>}
+    </details>}
+    {results.length > 0 ? <>
+      <p className="roast-result-count">{results.length}{results.length < limit ? ` of ${limit}` : ''} tips for this period</p>
+      {results.map(finding => <article className="card finding" key={finding.id}>
+        <div className="eyebrow"><Sparkles size={14}/> {finding.topic} · {finding.tasks} {finding.tasks === 1 ? 'task' : 'tasks'}</div>
+        <h2>{finding.punchline}</h2>
+        <p>In {threadLabel(finding.thread)} on {formatDate(finding.at, zone, { month: 'short', day: 'numeric' })}, the
+          recorded {finding.topic.toLowerCase()} request used {integer.format(finding.exampleTokens)} tokens at {finding.effort} effort on {finding.observedModel}.</p>
+        <div className="finding-tip"><strong>Try this next time</strong><p>{finding.advice}</p></div>
+        <details><summary>How we got this tip <ChevronDown size={13}/></summary>
+          <p>We matched an explicit user request to the same turn’s recorded token usage and reasoning effort.
+            This task type accounted for {integer.format(finding.tokens)} observed tokens across {finding.records} usage records.
+            {finding.alternative ? ` Codex’s model picker listed ${finding.alternative}.` : ' Check your model picker for a lower effort setting.'}
+            {' '}Savings and quality are untested. Rule {finding.id.split(':')[0]} v{finding.version} · Catalog {finding.catalogVersion}.</p>
+          <ul>{finding.sources.map(source => <li key={source.id}><a href={source.url} target="_blank" rel="noreferrer">{source.scope}</a></li>)}</ul>
+        </details>
+      </article>)}
+    </> : <div className="card empty-roast"><Flame size={25}/>
+      <h2>{hasRange ? 'No task-level tips for this period' : 'Cycle start is unknown'}</h2>
+      <p>{!hasRange ? 'Choose another time range or add a reading with a known cycle start.'
+        : hasEvidence ? 'We need a clearly identified task and a matching turn with recorded high effort. Try more sessions or a different period.'
+          : 'Select sessions to see whether their prompts and recorded effort support a suggestion.'}</p>
+    </div>}
+  </>;
+}

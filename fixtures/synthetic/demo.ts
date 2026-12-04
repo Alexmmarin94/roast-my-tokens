@@ -1,5 +1,6 @@
 import { DAY, HOUR, periodInterval } from '../../packages/domain/analytics.ts';
 import type { Availability, Dataset, Experience, Quota, UsageEvent } from '../../packages/domain/data.ts';
+import type { TaskEvidence } from '../../packages/domain/tasks.ts';
 
 export const demoAvailability: Availability[] = [
   { id: 'gpt-6.2-astra', name: 'GPT-6.2 Astra', efforts: ['low', 'medium', 'high', 'xhigh'] },
@@ -7,13 +8,23 @@ export const demoAvailability: Availability[] = [
   { id: 'gpt-6.1-terra', name: 'GPT-6.1 Terra', efforts: ['low', 'medium', 'high'] },
 ];
 const sessions = [
-  ['gpt-6.2-astra', 'API migration', 'codex', 160, 'high'],
-  ['gpt-6.2-astra', 'Authentication review', 'codex', 103, 'high'],
-  ['gpt-6.2-sol', 'Component cleanup', 'work', 95, 'medium'],
-  ['gpt-6.1-terra', 'Weekly notes', 'chat', 52, 'low'],
-  ['gpt-6.2-astra', 'Compare two implementations', 'agents', 53, 'xhigh'],
-  ['gpt-6.2-sol', 'Project documentation', 'codex', 56, 'medium'],
+  ['gpt-6.2-astra', 'Translate a one-line greeting', 'codex', 160, 'high', 'short_translation'],
+  ['gpt-6.2-astra', 'Clean up typos in a sentence', 'codex', 103, 'high', 'copy_edit'],
+  ['gpt-6.2-astra', 'Change the sign-in button label', 'codex', 95, 'high', 'label_change'],
+  ['gpt-6.2-astra', 'Convert a tiny CSV to JSON', 'work', 78, 'xhigh', 'format_conversion'],
+  ['gpt-6.2-astra', 'Summarize a project note', 'chat', 52, 'high', 'short_summary'],
+  ['gpt-6.2-astra', 'Extract headings from a note', 'codex', 43, 'high', 'field_extraction'],
+  ['gpt-6.2-sol', 'Review the authentication design', 'codex', 120, 'medium', null],
+  ['gpt-6.1-terra', 'Plan the next sprint', 'work', 52, 'low', null],
+  ['gpt-6.2-sol', 'Compare two migration strategies', 'agents', 53, 'xhigh', null],
 ] as const;
+
+export function demoTasks(events: UsageEvent[]): TaskEvidence[] {
+  return events.flatMap(event => {
+    const kind = sessions[Number(event.thread.split('-').at(-1))]?.[5];
+    return kind && event.turn ? [{ thread: event.thread, turn: event.turn, kind }] : [];
+  });
+}
 
 export function demoData(now: number, zone: string): Dataset {
   const today = periodInterval('today', now, zone, null)!.start;
@@ -28,11 +39,11 @@ export function demoData(now: number, zone: string): Dataset {
     used: 42, duration: 300, reset: now + 2 * HOUR, start: now - 3 * HOUR });
   const multipliers = [0.78, 1.08, 0.62, 1.29, 0.94, 1.48, 0.88, 1.14, 0.54, 1.12, 0.45, 0.9];
   const events: UsageEvent[] = Array.from({ length: 30 }, (_, day) => sessions.map(([model, title, origin, weight, effort], index): UsageEvent => {
-    const at = day === 0 ? today + Math.floor((now - today) * (index + 1) / 8) : today - day * DAY + index * (HOUR / 2) + 10 * HOUR;
+    const at = day === 0 ? today + Math.floor((now - today) * (index + 1) / (sessions.length + 2)) : today - day * DAY + index * (HOUR / 2) + 10 * HOUR;
     const total = Math.round(weight * multipliers[day % multipliers.length] * (1100 + ((day + index * 3) % 5) * 31));
     const input = Math.round(total * 0.82);
-    return { id: `demo-${day}-${index}`, at, thread: 'demo-' + index, origin: origin as Experience, model, title,
-      effort, speed: index === 4 ? 'fast' : 'standard', parent: index === 4 ? 'demo-0' : null,
+    return { id: `demo-${day}-${index}`, at, thread: 'demo-' + index, turn: 'sample-turn-' + day, origin: origin as Experience, model, title,
+      effort, speed: index === 8 ? 'fast' : 'standard', parent: index === 8 ? 'demo-6' : null,
       tokens: { input, cached: Math.round(input * 0.28), output: total - input, reasoning: null },
       provenance: 'synthetic', account: 'demo', method: 'synthetic' };
   })).flat();

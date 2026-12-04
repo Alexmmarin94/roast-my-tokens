@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { taskKind } from '../domain/tasks.ts';
 import manifest from '../../config/manifest.json' with { type: 'json' };
 import models from '../../config/models.json' with { type: 'json' };
 import credits from '../../config/rate-cards.json' with { type: 'json' };
@@ -39,8 +40,12 @@ const rule = record.extend({
   quantitative_comparison_requires: z.array(id), roast_template_id: id,
   minimum_sessions: z.number().int().positive().optional(), minimum_token_share: z.number().min(0).max(1).optional(),
   high_efforts: z.array(id).min(1).optional(), alternative_efforts: z.array(id).min(1).optional(),
+  lighter_models: z.record(id, z.array(id).min(1)).optional(),
 });
-const template = record.extend({ punchline: z.string(), spicy_punchline: z.string().optional(), fallback_without_quality_evaluation: z.string() });
+const template = record.extend({
+  punchline: z.string(), spicy_punchline: z.string().optional(), fallback_without_quality_evaluation: z.string(),
+  task_kind: taskKind.optional(), task_label: z.string().min(1).optional(),
+});
 const bundleSchema = z.object({
   schema_version: z.literal('2.0.0'), bundle_id: id, bundle_version: version,
   app_defaults: z.object({
@@ -49,7 +54,7 @@ const bundleSchema = z.object({
     pace_minimum_snapshots: z.number().int().min(3), pace_minimum_coverage_hours: z.number().positive(),
     pace_low_confidence_below_hours: z.number().positive(), metadata_retention_days: z.number().int().positive(),
     persist_conversation_content: z.literal(false), external_llm_enabled: z.literal(false),
-    roast_intensity: z.enum(['gentle', 'spicy']), product_defaults_are_provider_facts: z.literal(false),
+    roast_intensity: z.enum(['gentle', 'spicy']).optional(), product_defaults_are_provider_facts: z.literal(false),
   }),
   models: z.array(model), rate_cards: z.array(rateCard), api_rate_cards: z.array(rateCard),
   quota_policies: z.array(record.extend({
@@ -75,7 +80,6 @@ function parseBundle(input: unknown): Catalog {
     const current = templates.find(template => template.id === entry.id);
     if (!current) throw new Error('Review custom templates in English before importing a legacy catalog.');
     return { ...entry, punchline: current.punchline,
-      ...(current.spicy_punchline ? { spicy_punchline: current.spicy_punchline } : {}),
       fallback_without_quality_evaluation: current.fallback_without_quality_evaluation };
   });
   return bundleSchema.parse({ ...legacy, schema_version: '2.0.0', roast_templates: english });
@@ -99,12 +103,18 @@ export function validateCatalog(input: unknown): Catalog {
   }
   for (const candidate of bundle.recommendation_rules) {
     if (!bundle.roast_templates.some(item => item.id === candidate.roast_template_id)) throw new Error('Unknown roast template.');
-    if (candidate.status === 'active' && (candidate.alternative_strategy !== 'same_model_lower_effort_for_low_risk_tasks'
-      || !candidate.minimum_sessions || candidate.minimum_token_share == null || !candidate.high_efforts || !candidate.alternative_efforts
-      || candidate.alternative_efforts.some(effort => candidate.high_efforts?.includes(effort))
-      || candidate.required_evidence.slice().sort().join() !== 'minimum_sessions,minimum_token_share,recorded_high_effort,same_model_lower_effort_available'
-      || candidate.exclude_if.slice().sort().join() !== 'insufficient_observations,recorded_model_unavailable,unknown_account_access')) throw new Error('Unsupported active rule or evidence requirements.');
+    if (candidate.status !== 'active') continue;
+    const lowerEffort = candidate.high_efforts && candidate.alternative_efforts
+      && !candidate.alternative_efforts.some(effort => candidate.high_efforts?.includes(effort));
+    const taskRule = candidate.id === 'R01' && candidate.alternative_strategy === 'select_available_lower_effort_or_lighter_configuration'
+      && candidate.required_evidence.slice().sort().join() === 'actual_model_or_effort,candidate_configuration,sufficient_context,task_content'
+      && bundle.roast_templates.some(item => item.task_kind && item.task_label && item.status === 'active');
+    const historicalRule = candidate.id === 'R07' && candidate.alternative_strategy === 'same_model_lower_effort_for_low_risk_tasks'
+      && candidate.minimum_sessions && candidate.minimum_token_share != null
+      && candidate.required_evidence.slice().sort().join() === 'minimum_sessions,minimum_token_share,recorded_high_effort,same_model_lower_effort_available';
+    if (!lowerEffort || (!taskRule && !historicalRule)) throw new Error('Unsupported active rule or evidence requirements.');
   }
+
   const datedRates: { scope: string; from: string; to: string }[] = [];
   for (const [cards, unit] of [[bundle.rate_cards, 'credits_per_million_tokens'], [bundle.api_rate_cards, 'usd_per_million_tokens']] as const) {
     for (const card of cards) {

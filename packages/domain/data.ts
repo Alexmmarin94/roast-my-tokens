@@ -5,7 +5,7 @@ const count = z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER);
 const identifier = z.string().min(1).max(360);
 export const experience = z.enum(['chat', 'work', 'codex', 'agents', 'unattributed']);
 export const usageSchema = z.object({
-  id: identifier, at: unix, thread: identifier, origin: experience, model: identifier.nullable(),
+  id: identifier, at: unix, thread: identifier, turn: identifier.nullable().optional(), origin: experience, model: identifier.nullable(),
   effort: identifier.nullable(), speed: identifier.nullable(), parent: identifier.nullable(),
   tokens: z.object({ input: count, cached: count.nullable(), output: count, reasoning: count.nullable() }).refine(
     ({ input, cached, output, reasoning }) => (cached ?? 0) <= input && (reasoning ?? 0) <= output && Number.isSafeInteger(input + output)),

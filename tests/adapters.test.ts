@@ -8,7 +8,7 @@ import { parseRollout, selectRollouts, mergeRolloutEvents } from '../packages/ad
 import { collectAccount, parseRateLimits } from '../packages/adapters/app-server.ts';
 import { totalTokens } from '../packages/domain/data.ts';
 import { createScanner } from '../apps/collector/scan.ts';
-import { rolloutFixtures, serverRateFixture, token, when } from '../fixtures/synthetic/contracts.ts';
+import { rolloutFixtures, serverRateFixture, taskRolloutFixture, token, when } from '../fixtures/synthetic/contracts.ts';
 
 test('cumulative rows deduplicate, retain model switches and normalize token components', () => {
   const parsed = parseRollout(rolloutFixtures().text());
@@ -99,4 +99,15 @@ test('account adapter handles multi-bucket quota without duplicating the legacy 
   assert.deepEqual(partial.quotas, []);
   assert.equal(partial.modelsAvailable, true);
   await assert.rejects(collectAccount(async () => ({ account: { type: 'apiKey' } }), 'synthetic-salt'), /sign-in was not detected/);
+});
+
+test('task classification is opt-in and links only to observed usage in the same turn', () => {
+  const file = taskRolloutFixture(when, 'task-thread', 'Translate to French: PRIVATE SYNTHETIC TEXT.');
+  const metadata = parseRollout(file.text());
+  const reviewed = parseRollout(file.text(), true);
+  assert.deepEqual(metadata.tasks, []);
+  assert.deepEqual(reviewed.tasks, [{ thread: 'task-thread', turn: 'synthetic-task-turn', kind: 'short_translation' }]);
+  assert.equal(reviewed.events.filter(event => event.turn === 'synthetic-task-turn').length, 1);
+  assert.ok(!JSON.stringify(reviewed).includes('PRIVATE SYNTHETIC TEXT'));
+  assert.equal(parseRollout(taskRolloutFixture(when, 'child', undefined, true).text(), true).tasks.length, 0);
 });

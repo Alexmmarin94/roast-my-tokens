@@ -27,3 +27,5 @@ On December 4, 2026, the initial implementation ran on Linux with Node.js 24.22.
 5. Compare available models with the Codex picker. The local roast requires comparable observations and verified model availability before it suggests a change.
 
 Verification uses existing sessions and metadata requests. Automated tests use synthetic accounts, rollouts, and limits.
+
+Task recommendations require a join between an observed usage record and an explicit `user_message` in the same Codex turn. The local rule set recognizes narrow English requests for short translation, copy edits, UI label changes, small format conversions, short summaries, and explicit field extraction. It abstains on ambiguous turns, attachments, inherited context, and unlinked usage. Model availability comes from Codex when connected. Otherwise the advice qualifies any reasoning-effort suggestion.

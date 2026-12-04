@@ -1,22 +1,22 @@
 [
   {
     "id": "R01",
-    "version": "1.0.0",
-    "status": "candidate_requires_detector_validation",
+    "version": "1.1.0",
+    "status": "active",
     "source_ids": [
       "S3",
       "S12",
       "S14"
     ],
     "verified_at": "2026-12-04",
-    "effective_from": null,
+    "effective_from": "2026-12-04",
     "effective_to": null,
     "scope": "App inference for low-risk, fully specified transformations; not an OpenAI certification.",
     "required_evidence": [
       "actual_model_or_effort",
       "task_content",
       "sufficient_context",
-      "available_alternative"
+      "candidate_configuration"
     ],
     "exclude_if": [
       "high_stakes",
@@ -33,7 +33,22 @@
       "comparable_usage_components",
       "declared_scenario_assumptions"
     ],
-    "roast_template_id": "scientific_committee"
+    "roast_template_id": "scientific_committee",
+    "high_efforts": [
+      "high",
+      "xhigh",
+      "max",
+      "ultra"
+    ],
+    "alternative_efforts": [
+      "medium",
+      "low"
+    ],
+    "lighter_models": {
+      "gpt-6.2-astra": [
+        "gpt-6.2-sol"
+      ]
+    }
   },
   {
     "id": "R02",
@@ -74,7 +89,7 @@
   {
     "id": "R07",
     "version": "1.0.0",
-    "status": "active",
+    "status": "retired",
     "source_ids": [
       "S12",
       "S2A",

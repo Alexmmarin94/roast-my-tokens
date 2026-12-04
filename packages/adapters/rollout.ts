@@ -1,5 +1,7 @@
 import { usageSchema } from '../domain/data.ts';
 import type { UsageEvent } from '../domain/data.ts';
+import { detectTask } from '../domain/tasks.ts';
+import type { TaskEvidence, TaskKind } from '../domain/tasks.ts';
 
 type Tokens = UsageEvent['tokens'];
 type Row = Record<string, unknown>;
@@ -34,11 +36,13 @@ function speedName(value: unknown) {
   }
 }
 
-export type Rollout = { thread: string | null; events: UsageEvent[]; gaps: number; owned: boolean };
+export type Rollout = { thread: string | null; events: UsageEvent[]; gaps: number; owned: boolean; tasks: TaskEvidence[] };
 
-export function createRolloutParser() {
+export function createRolloutParser(inspectTasks = false) {
   let thread: string | null = null, parent: string | null = null, inherited = false, agent = false, boundary: number | null = null;
   let previous: Tokens | null = null, currentModel: string | null = null, effort: string | null = null, speed: string | null = null;
+  let turn: string | null = null;
+  const taskKinds = new Map<string, TaskKind | null>();
   let gaps = 0;
   let ownerSeen = false;
   const ledger = new Map<string, { event: UsageEvent; counter: string | null }>();
@@ -62,7 +66,29 @@ export function createRolloutParser() {
     }
     const ordinal = number(row.ordinal);
     if (!thread || (boundary != null && (ordinal == null || ordinal < boundary))) return;
+    if (row.type === 'event_msg' && (payload.type === 'task_started' || payload.type === 'turn_started')) {
+      turn = field(payload.turn_id);
+      currentModel = null;
+      effort = null;
+      return;
+    }
+    if (row.type === 'event_msg' && (payload.type === 'task_complete' || payload.type === 'turn_complete' || payload.type === 'turn_aborted')) {
+      turn = null;
+      return;
+    }
+    if (inspectTasks && !inherited && turn && row.type === 'event_msg' && payload.type === 'user_message') {
+      const hasAttachments = ['images', 'local_images', 'file_ids', 'text_elements', 'audio', 'local_audio'].some(key => {
+        const value = payload[key];
+        return Array.isArray(value) && value.length > 0;
+      });
+      const plain = payload.kind == null || payload.kind === 'plain';
+      const kind = !taskKinds.has(turn) && plain && !hasAttachments && typeof payload.message === 'string'
+        ? detectTask(payload.message) : null;
+      taskKinds.set(turn, kind);
+      return;
+    }
     if (row.type === 'turn_context') {
+      turn = field(payload.turn_id) ?? turn;
       currentModel = field(payload.model);
       effort = field(payload.effort);
       if ('service_tier' in payload) speed = speedName(payload.service_tier);
@@ -86,8 +112,10 @@ export function createRolloutParser() {
       ownerSeen = true;
       const tokens = readTokens(payload.usage), total = readTokens(payload.thread_token_usage);
       if (!tokens) { gaps++; return; }
+      const responseTurn = field(payload.turn_id);
       const event = usageSchema.safeParse({ ...common, id: `codex:${thread}:response:${responseId}`,
-        model: field(payload.model) ?? currentModel, tokens, method: 'response' });
+        turn: responseTurn, effort: responseTurn && responseTurn !== turn ? null : effort,
+        model: field(payload.model) ?? (responseTurn && responseTurn !== turn ? null : currentModel), tokens, method: 'response' });
       if (event.success) ledger.set(event.data.id, { event: event.data, counter: total ? key(total) : null });
       return;
     }
@@ -105,7 +133,10 @@ export function createRolloutParser() {
     if (inherited && !previous) gaps++;
     previous = total;
     if (!tokens || tokens.input + tokens.output === 0) return;
-    const event = usageSchema.safeParse({ ...common, id: `codex:${thread}:delta:${identity}`, tokens, method: 'cumulative_delta' });
+    const last = readTokens(info.last_token_usage);
+    const provenTurn = turn && last && key(last) === key(tokens) ? turn : null;
+    const event = usageSchema.safeParse({ ...common, id: `codex:${thread}:delta:${identity}`,
+      turn: provenTurn, tokens, method: 'cumulative_delta' });
     if (event.success) legacy.push({ event: event.data, counter: key(total) });
   }
 
@@ -117,13 +148,14 @@ export function createRolloutParser() {
     const counters = new Set(owned.flatMap(row => row.counter ? [row.counter] : []));
     const prefix = legacy.filter(row => !ownerSeen || (owned.length > 0 && row.event.at < first - 5000 && !counters.has(row.counter)));
     const unexplained = ownerSeen ? legacy.filter(row => row.event.at >= first - 5000 && !counters.has(row.counter)).length : 0;
-    return { thread, events: [...prefix.map(row => row.event), ...owned.map(row => row.event)], gaps: gaps + unexplained, owned: ownerSeen };
+    const tasks = thread ? [...taskKinds].flatMap(([turn, kind]) => kind ? [{ thread: thread!, turn, kind }] : []) : [];
+    return { thread, events: [...prefix.map(row => row.event), ...owned.map(row => row.event)], gaps: gaps + unexplained, owned: ownerSeen, tasks };
   }
   return { push, result };
 }
 
-export function parseRollout(text: string): Rollout {
-  const parser = createRolloutParser();
+export function parseRollout(text: string, inspectTasks = false): Rollout {
+  const parser = createRolloutParser(inspectTasks);
   for (const line of text.split('\n')) parser.push(line);
   return parser.result();
 }

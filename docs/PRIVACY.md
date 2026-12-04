@@ -1,6 +1,6 @@
 # Privacy and data retention
 
-The dashboard opens in demo mode. You can enable local session collection and Codex account lookup independently in **Settings → Data sources**.
+The desktop app and local collector open directly into local data with collection off. The browser demo opens with synthetic data. You can enable local session collection and Codex account lookup independently in **Settings → Data sources**.
 
 ## What stays on the device
 
@@ -8,6 +8,10 @@ The dashboard opens in demo mode. You can enable local session collection and Co
 - The parser extracts timestamps, identifiers, usage counts, and model settings. It discards prompts, response text, tool output, and source paths. Browser imports use the same local parsing rules and keep extracted metadata in IndexedDB.
 - The browser stores manual readings, import metadata, and the last collector result for offline viewing. Old collector readings are marked as stale. Browser imports and manual readings remain until cleared. Browser preferences and catalog overrides are stored in that browser profile.
 - The browser demo serves static assets. It starts with sample data and does not contact a collector or Codex. Imports, manual readings, and roast calculations stay in the browser.
+
+## Optional task analysis
+
+In **Roast me**, select specific sessions or choose local JSONL files before running task analysis. The app classifies narrowly recognizable user requests on the device and joins them only to usage recorded in the same turn. It keeps task categories and session and turn IDs in memory without saving, returning, or exporting the prompt text. Clear task evidence in the roast view or reload to remove it. The app sends no task prompts to Codex or a third-party service.
 
 ## Account requests
 

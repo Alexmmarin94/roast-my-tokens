@@ -16,3 +16,5 @@ auth.json
 .DS_Store
 playwright-report/
 test-results/
+desktop-build/
+desktop-release/

@@ -30,6 +30,18 @@ export function rolloutFixtures(at = when - 1000, thread = 'synthetic-alpha', in
   return { lines, row, text: () => lines.map(value => JSON.stringify(value)).join('\n') + '\n' };
 }
 
+export function taskRolloutFixture(at: number, thread: string, instruction = 'Translate to French: See you tomorrow, team.', inherited = false) {
+  const fixture = rolloutFixtures(at, thread, inherited);
+  const turn = 'synthetic-task-turn';
+  fixture.row('event_msg', { type: 'task_started', turn_id: turn });
+  fixture.row('turn_context', { turn_id: turn, model: 'gpt-6.2-astra', effort: 'high' });
+  fixture.row('event_msg', { type: 'user_message', kind: 'plain', message: instruction, images: [] });
+  fixture.row('event_msg', { type: 'token_count', info: { total_token_usage: token(1800, 280, 120, 45),
+    last_token_usage: token(500, 50) } });
+  fixture.row('event_msg', { type: 'task_complete', turn_id: turn });
+  return fixture;
+}
+
 export const serverRateFixture = {
   rateLimits: { limitId: 'codex', primary: { usedPercent: 42, windowDurationMins: 300, resetsAt: (when + 810_000) / 1000 } },
   rateLimitsByLimitId: {

@@ -20,7 +20,7 @@ The proposed name does not establish domain or trademark availability. The produ
 
 | Area | Decision |
 | --- | --- |
-| Platform | Responsive, installable PWA. Local-first operation and a standalone browser demo. |
+| Platform | Downloadable desktop app for macOS and Windows, local terminal workflow, and a standalone responsive browser demo. |
 | Views | Compact dashboard, expanded dashboard, and roast. |
 | Quota | Used and remaining percentage, reset time, and pace estimate for the selected window. |
 | History | Today, last 7 days, last 30 days, and the active reset cycle. |
@@ -172,7 +172,7 @@ Offer attributable quota, credits, tokens, or an API equivalent when the source 
 
 ## 8. Roast experience
 
-**Roast me** opens an independent Day, Week, Month, or Cycle view. Default to **Mild**, with **Spicy** and **Tips only** available. Lead with up to three strong findings and let the user inspect more. A period can contain no finding.
+**Roast me** uses one direct, good-humored voice. Day shows the three highest-impact supported task tips. Week, Month, and Cycle show five. Order distinct task types by comparable observed tokens and show fewer when evidence is thin. The desktop app opens into local data and the browser demo provides the optional sample-data switch.
 
 A card includes:
 
@@ -187,9 +187,9 @@ Aim for 40–90 words of visible explanation, excluding labels. Write humor in n
 
 Synthetic example for an observed effort pattern:
 
-> **You and High Effort are on a first-name basis.**
+> **You assembled a scientific committee for a quick translation.**
 >
-> Across three sample sessions, high or extra-high effort accounted for most of the observed tokens. Try the same model at medium effort the next time the task is straightforward and easy to check.
+> A sample session used high effort to translate a one-line greeting. Try an available lighter configuration for the next similar task, state the target locale and tone, and ask for the translation only.
 
 Synthetic example for a future speed detector:
 
@@ -225,7 +225,7 @@ General model documentation helps choose experiments. A claim that money was was
 | R06 | A mechanical request can be implemented by a deterministic local function. | Use the local transformation when it preserves requirements. | The task requires interpretation, external access, or specialist verification. |
 | R07 | High effort accounts for a configured share of observed tokens across enough sessions and the same model offers a lower setting. | Test the lower setting on a future low-risk task. | Availability or comparable observations are missing. |
 
-Prioritize validating R01 and R02 for task-level recommendations. Keep unsupported candidates disabled. R07 is an initial metadata-only suggestion and does not infer a past task’s complexity. Conversation titles alone cannot justify a judgment. Rule confidence follows the available evidence and the validation of any classifier. These are product inferences, not OpenAI certifications.
+R01 is the active task detector and joins opted-in task evidence to the same turn’s observed effort. R07 is retained for historical catalogs. Keep unsupported candidates disabled. Conversation titles alone cannot justify a judgment. Rule confidence follows the evidence and classifier coverage.
 
 ### 9.2 Evaluate alternatives
 
@@ -237,7 +237,7 @@ Record version, prompt, settings, repetitions, cost, results, and limits. Isolat
 
 ### 9.3 Tone
 
-Aim the joke at a usage pattern or setting. Avoid insulting users or drawing conclusions about personal traits, diagnoses, grief, relationships, and private topics. A short query can be helpful for accessibility or effort, and high usage can be justified. Let users exclude conversations, mark a recommendation wrong, or keep tips while removing humor.
+Aim the joke at a usage pattern or setting. Avoid insulting users or drawing conclusions about personal traits, diagnoses, grief, relationships, and private topics. A short query can be helpful for accessibility or effort, and high usage can be justified. Let users exclude conversations or mark a recommendation wrong.
 
 ## 10. Comparison and rates
 
@@ -354,6 +354,8 @@ Apply historical policies by event date when known. Clearly label comparisons ma
 The original policy seed contains dated references and two observed credit rates. Both rates need verified applicability before use in live comparisons.
 
 ## 14. Technology and repository
+
+Package the local collector and dashboard inside an Electron window for macOS and Windows. Desktop installers open local data directly. Keep the HTML demo a separate build, without a collector or Codex account access.
 
 Use TypeScript, React and Vite, accessible SVG or small chart components, a compatible Node LTS collector, local SQLite, IndexedDB, and Zod. Pin dependencies with a lockfile. Justified alternatives are allowed. Keep analytics and policy code usable without React or a specific collector. Add directories as they are needed.
 

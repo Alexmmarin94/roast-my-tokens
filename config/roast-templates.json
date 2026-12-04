@@ -1,15 +1,20 @@
 [
   {
     "id": "scientific_committee",
-    "version": "1.1.0",
-    "status": "draft",
-    "source_ids": [],
+    "version": "1.2.0",
+    "status": "active",
+    "source_ids": [
+      "S12",
+      "S8"
+    ],
     "verified_at": "2026-12-04",
-    "effective_from": null,
+    "effective_from": "2026-12-04",
     "effective_to": null,
-    "scope": "Humor applied only after a supported recommendation has been produced.",
-    "punchline": "That’s a lot of horsepower for {safe_task_summary}.",
-    "fallback_without_quality_evaluation": "Try {available_alternative} on a similar task and check the result against your requirements. We haven’t tested the two settings side by side."
+    "scope": "Humor for an observed high-effort request with a narrow, content-supported task.",
+    "task_kind": "short_translation",
+    "task_label": "Short translation",
+    "punchline": "You assembled a scientific committee for a quick translation.",
+    "fallback_without_quality_evaluation": "Try {available_alternative}. Supply the exact text, target locale, and tone, then ask for just the translation. A one-line greeting can usually start with a quick pass."
   },
   {
     "id": "rocket_elevator",
@@ -26,7 +31,7 @@
   {
     "id": "reasoning_default",
     "version": "1.1.0",
-    "status": "active",
+    "status": "retired",
     "source_ids": [
       "S12"
     ],
@@ -35,7 +40,91 @@
     "effective_to": null,
     "scope": "Humor for an observed concentration of high reasoning settings.",
     "punchline": "You and High Effort are on a first-name basis.",
-    "spicy_punchline": "High effort was supposed to visit. Now it’s on the lease.",
     "fallback_without_quality_evaluation": "Try {available_alternative} the next time the task is straightforward and easy to check. Save higher effort for work that calls for it. We haven’t measured the savings or tested the quality of the alternative."
+  },
+  {
+    "id": "red_pen",
+    "version": "1.2.0",
+    "status": "active",
+    "source_ids": [
+      "S12",
+      "S8"
+    ],
+    "verified_at": "2026-12-04",
+    "effective_from": "2026-12-04",
+    "effective_to": null,
+    "scope": "Humor for an observed high-effort request with a narrow, content-supported task.",
+    "task_kind": "copy_edit",
+    "task_label": "Copy edit",
+    "punchline": "You brought in a grand jury for a proofreading pass.",
+    "fallback_without_quality_evaluation": "Try {available_alternative}. Paste the sentence and ask it to fix only spelling and punctuation. Check the diff to catch any rewrite you did not ask for."
+  },
+  {
+    "id": "naming_board",
+    "version": "1.2.0",
+    "status": "active",
+    "source_ids": [
+      "S12",
+      "S8"
+    ],
+    "verified_at": "2026-12-04",
+    "effective_from": "2026-12-04",
+    "effective_to": null,
+    "scope": "Humor for an observed high-effort request with a narrow, content-supported task.",
+    "task_kind": "label_change",
+    "task_label": "UI label change",
+    "punchline": "One label needed new copy. You convened a naming board.",
+    "fallback_without_quality_evaluation": "Try {available_alternative}. Give Codex the exact old and new labels plus the relevant component if you know it. Ask for the smallest edit and verify the label in the UI."
+  },
+  {
+    "id": "packing_crate",
+    "version": "1.2.0",
+    "status": "active",
+    "source_ids": [
+      "S12",
+      "S8"
+    ],
+    "verified_at": "2026-12-04",
+    "effective_from": "2026-12-04",
+    "effective_to": null,
+    "scope": "Humor for an observed high-effort request with a narrow, content-supported task.",
+    "task_kind": "format_conversion",
+    "task_label": "Format conversion",
+    "punchline": "You hired a moving crew to rearrange a few lines.",
+    "fallback_without_quality_evaluation": "Try {available_alternative} for a quick conversion, or use a local parser for repetitive conversions. Specify the target fields and verify that the row count and values match."
+  },
+  {
+    "id": "executive_retreat",
+    "version": "1.2.0",
+    "status": "active",
+    "source_ids": [
+      "S12",
+      "S8"
+    ],
+    "verified_at": "2026-12-04",
+    "effective_from": "2026-12-04",
+    "effective_to": null,
+    "scope": "Humor for an observed high-effort request with a narrow, content-supported task.",
+    "task_kind": "short_summary",
+    "task_label": "Short summary",
+    "punchline": "That little note got its own executive retreat.",
+    "fallback_without_quality_evaluation": "Try {available_alternative}. Paste the note, set the exact sentence or bullet limit, and ask it to keep decisions and next steps. Check that the summary adds no new claims."
+  },
+  {
+    "id": "search_party",
+    "version": "1.2.0",
+    "status": "active",
+    "source_ids": [
+      "S12",
+      "S8"
+    ],
+    "verified_at": "2026-12-04",
+    "effective_from": "2026-12-04",
+    "effective_to": null,
+    "scope": "Humor for an observed high-effort request with a narrow, content-supported task.",
+    "task_kind": "field_extraction",
+    "task_label": "Field extraction",
+    "punchline": "You launched a search party for information already sitting in the note.",
+    "fallback_without_quality_evaluation": "Try {available_alternative}. Name the exact fields and ask for an empty value when a field is missing. For repeat jobs, a local parser or search may be enough."
   }
 ]

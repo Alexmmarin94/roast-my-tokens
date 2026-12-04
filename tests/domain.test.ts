@@ -4,7 +4,8 @@ import { calculatePace, DAY, estimatePace, HOUR, latestWindows, periodInterval, 
 import { catalog, tariffScenario, validateCatalog } from '../packages/policies/catalog.ts';
 import { findRoasts } from '../packages/domain/roast.ts';
 import { importMetadata, totalTokens } from '../packages/domain/data.ts';
-import { demoAvailability, demoData } from '../fixtures/synthetic/demo.ts';
+import { demoAvailability, demoData, demoTasks } from '../fixtures/synthetic/demo.ts';
+import { detectTask } from '../packages/domain/tasks.ts';
 import { quotaFixture, when } from '../fixtures/synthetic/contracts.ts';
 
 test('pace uses points and handles zero rates and missing reset', () => {
@@ -52,25 +53,46 @@ test('Madrid buckets follow DST and retain unknown activity as gaps', () => {
 test('tokens aggregate by the observed period without counting cache or reasoning twice', () => {
   const data = demoData(when, 'Europe/Madrid');
   const rows = within(data.events, periodInterval('today', when, 'Europe/Madrid', null));
-  assert.equal(rankings(rows, 'thread').length, 6);
+  assert.equal(rankings(rows, 'thread').length, 9);
   assert.equal(rankings(rows, 'model').reduce((sum, group) => sum + group.tokens, 0), rows.reduce((sum, row) => sum + totalTokens(row), 0));
   assert.equal(rows.filter(row => row.origin === 'agents').length, 1);
   assert.ok(rows.some(row => row.parent && row.origin === 'agents'));
   assert.ok(rankings(data.events, 'model')[0].tokens > rankings(rows, 'model')[0].tokens);
 });
 
-test('roast uses supported effort controls and abstains without availability or enough sessions', () => {
+test('task roasts rank three daily and five longer-period tips by observed tokens', () => {
   const data = demoData(when, 'Europe/Madrid');
-  const results = findRoasts(catalog, data.events, demoAvailability, when);
-  assert.equal(results.length, 1);
-  assert.equal(results[0].alternative, 'medium');
-  assert.equal(results[0].threads, 3);
-  assert.ok(results[0].evidence.length > 3);
-  assert.equal(findRoasts(catalog, data.events, [], when).length, 0);
-  assert.equal(findRoasts(catalog, data.events.filter(row => row.thread === 'demo-0'), demoAvailability, when).length, 0);
-  const updated = structuredClone(catalog);
-  updated.recommendation_rules.find(rule => rule.id === 'R07')!.minimum_sessions = 4;
-  assert.equal(findRoasts(validateCatalog(updated), data.events, demoAvailability, when).length, 0);
+  const tasks = demoTasks(data.events);
+  const daily = findRoasts(catalog, data.events, tasks, demoAvailability, when, 'today');
+  assert.equal(daily.length, 3);
+  assert.equal(daily[0].topic, 'Short translation');
+  assert.equal(daily[0].alternative, 'GPT-6.2 Sol at medium effort');
+  assert.match(daily[0].punchline, /scientific committee/);
+  assert.ok(daily[0].tokens >= daily[1].tokens);
+  for (const period of ['week', 'month', 'cycle'] as const) {
+    const results = findRoasts(catalog, data.events, tasks, demoAvailability, when, period);
+    assert.equal(results.length, 5);
+    assert.equal(new Set(results.map(item => item.topic)).size, 5);
+  }
+  assert.equal(findRoasts(catalog, data.events, [], demoAvailability, when, 'week').length, 0);
+  assert.equal(findRoasts(catalog, data.events, tasks, [], when, 'week')[0].alternative, null);
+  const unsupported = structuredClone(catalog);
+  unsupported.recommendation_rules.find(rule => rule.id === 'R01')!.status = 'retired';
+  assert.equal(findRoasts(validateCatalog(unsupported), data.events, tasks, demoAvailability, when, 'week').length, 0);
+});
+
+test('task detector requires narrow requests with supplied input and skips ambiguous or sensitive work', () => {
+  assert.equal(detectTask('Translate this phrase into French: See you tomorrow.'), 'short_translation');
+  assert.equal(detectTask('Fix only the grammar: We was late.'), 'copy_edit');
+  assert.equal(detectTask('Change the button label from "Save" to "Save draft".'), 'label_change');
+  assert.equal(detectTask('Convert this CSV to JSON: name,age\nAvery,42'), 'format_conversion');
+  assert.equal(detectTask('Summarize this note in one sentence: The workshop is now on Thursday and lunch is provided.'), 'short_summary');
+  assert.equal(detectTask('Extract only headings from this text: Schedule and Agenda'), 'field_extraction');
+  for (const prompt of [
+    'Translation', 'Translate this into English', 'Translate to French: Check the medical dosage.',
+    'Translate to French: See you tomorrow, and then write a legal contract.',
+    'Research the production authentication issue.', 'Summarize this text in one sentence: https://example.test',
+  ]) assert.equal(detectTask(prompt), null);
 });
 
 test('tariff guards reject unknown validity, billing and components', () => {
