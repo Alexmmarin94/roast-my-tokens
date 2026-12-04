@@ -9,7 +9,11 @@ installed="$scratch/Applications/RoastMyTokens.app"
 mkdir -p "$volume" "$scratch/Applications"
 cleanup() {
   if mount | grep -Fq " on $volume "; then hdiutil detach "$volume"; fi
-  rm -rf "$scratch"
+  # Chromium helpers can finish writing to the disposable profile just after the app exits.
+  node --input-type=module -e '
+    import { rm } from "node:fs/promises";
+    await rm(process.argv[1], { recursive: true, force: true, maxRetries: 8, retryDelay: 200 });
+  ' "$scratch"
 }
 trap cleanup EXIT
 
@@ -60,7 +64,8 @@ esac
 ROAST_TEST_MAC_APP="$installed" node --test tests/desktop.smoke.ts
 
 # Launch through Finder's Launch Services entry point with a fresh profile.
-open -n --env "ROAST_DATA_DIR=$scratch/finder-profile" -a "$installed"
+open -W -n --env "ROAST_DATA_DIR=$scratch/finder-profile" -a "$installed" &
+finder_launch=$!
 for ((attempt=0; attempt<60; attempt++)); do
   if [[ -f "$scratch/finder-profile/account-salt" ]] && curl -fsS http://127.0.0.1:4175/ -o "$scratch/dashboard.html"; then
     grep -Fq 'RoastMyTokens' "$scratch/dashboard.html"
@@ -68,6 +73,8 @@ for ((attempt=0; attempt<60; attempt++)); do
     process_name=$(ps -ww -p "$pid" -o comm=)
     [[ "${process_name##*/}" == RoastMyTokens ]]
     kill "$pid"
+    # The test ends the app with SIGTERM after confirming its dashboard is available.
+    wait "$finder_launch" || true
     echo "Finder launch opened the installed dashboard on $(uname -m)."
     exit 0
   fi
