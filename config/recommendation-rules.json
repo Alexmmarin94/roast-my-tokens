@@ -226,5 +226,29 @@
     "pattern": "baseline",
     "minimum_records": 1,
     "minimum_tokens": 1
+  },
+  {
+    "id": "R12",
+    "version": "1.0.0",
+    "status": "active",
+    "source_ids": [
+      "S8"
+    ],
+    "verified_at": "2026-12-05",
+    "effective_from": "2026-12-04",
+    "effective_to": null,
+    "scope": "Workflow advice for an explicit request linked to observed usage in the same turn.",
+    "required_evidence": [
+      "matching_turn_usage",
+      "task_content"
+    ],
+    "exclude_if": [
+      "ambiguous_task",
+      "title_only_evidence"
+    ],
+    "alternative_strategy": "suggest_task_workflow",
+    "quality_claim_without_evaluation": "not_evaluated",
+    "quantitative_comparison_requires": [],
+    "roast_template_id": "workflow_debugging"
   }
 ]

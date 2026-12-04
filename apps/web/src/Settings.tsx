@@ -13,7 +13,7 @@ type Props = {
   onClose: () => void; zone: string; setZone: (zone: string) => void; privateMode: boolean;
   onPrivacy: (value: boolean) => void; reserve: number; onReserve: (value: number) => void; onImport: (files: File[]) => Promise<void>;
   onManual: (row: Quota) => Promise<void>; data: Dataset; collector: boolean; busy: boolean;
-  captureFiles: boolean; captureAccount: boolean; scanAt: number | null; accountAt: number | null; gaps: number; accountError: boolean;
+  captureFiles: boolean; captureAccount: boolean; scanAt: number | null; accountAt: number | null; gaps: number;
   onCapture: (type: 'files' | 'account', active: boolean) => void; onRefresh: () => void; onClear: () => Promise<void>; exclusions: number;
   allowFixed: boolean; fixed: boolean; onFixed: (value: boolean) => void;
   theme: 'dark' | 'light'; onTheme: (value: 'dark' | 'light') => void;
@@ -23,7 +23,7 @@ type Props = {
 
 export function Settings({
   browserDemo, connection, collectorState, onReconnect, autoInsights, onInsights, files, onFolder, onClose, zone, setZone, privateMode, onPrivacy, reserve, onReserve, onImport, onManual, data,
-  collector, busy, captureFiles, captureAccount, onCapture, scanAt, accountAt, gaps, accountError, onRefresh,
+  collector, busy, captureFiles, captureAccount, onCapture, scanAt, accountAt, gaps, onRefresh,
   onClear, exclusions, onRestore, onCatalog, policyVersion, previousVersion, onCatalogRevert, allowFixed, fixed, onFixed, theme, onTheme,
 }: Props) {
   const ref = useRef<HTMLDialogElement>(null);

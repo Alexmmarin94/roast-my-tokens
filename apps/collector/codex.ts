@@ -11,7 +11,7 @@ export function codexExecutable(override?: string, bundled?: string) {
       candidates.push(join(dir, 'Codex.app', 'Contents', 'Resources', 'codex'));
     }
   }
-  if (bundled) candidates.push(bundled);
+  if (bundled) candidates.unshift(bundled);
   return candidates.find(path => {
     try { accessSync(path, constants.X_OK); return true; } catch { return false; }
   }) ?? name;

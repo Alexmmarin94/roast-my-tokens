@@ -28,8 +28,8 @@ export function RoastResults({ usageTips, automatic, connection, scanning, hasEv
     {!demo && connection && !automatic && <section className="card task-consent"><Connection {...connection}/></section>}
     {!demo && automatic && <p className="demo-note" role="status"><Sparkles size={15}/>{scanning ? 'Checking local conversations for tips…' : 'Tips update automatically from conversations on this device.'}</p>}
     {!demo && !automatic && <details className="card task-consent">
-      <summary>Analyze task prompts <ChevronDown size={14}/></summary>
-      <p>Choose Codex sessions to review. Only task categories and session and turn IDs stay in memory until you clear them or reload. Prompts stay on this device.</p>
+      <summary>Review specific sessions or files <ChevronDown size={14}/></summary>
+      <p>Choose Codex sessions to review. Task categories and display previews stay in memory. Requests are processed on this device.</p>
       {collector && sessions.length > 0 && <fieldset className="task-sessions" disabled={busy}>
         <legend>Sessions in this period</legend>
         {sessions.map(item => <label key={item.id}><input type="checkbox" checked={selected.includes(item.id)} disabled={eligible.length >= 20 && !selected.includes(item.id)}
@@ -66,10 +66,10 @@ export function RoastResults({ usageTips, automatic, connection, scanning, hasEv
         </details>
       </article>)}
       {usageTips.map(tip => <article className="card finding" key={tip.id}>
-        <div className="eyebrow"><Sparkles size={14}/> {tip.topic} · Usage pattern</div>
+        <div className="eyebrow"><Sparkles size={14}/> {tip.topic} · {tip.evidence}</div>
         <h2>{tip.punchline}</h2><p><strong>{threadLabel(tip.thread)}</strong> recorded {tip.observation}</p>
         <div className="finding-tip"><strong>Try this next time</strong><p>{tip.advice}</p></div>
-        <details><summary>How we got this tip <ChevronDown size={13}/></summary><p>We compared recorded token counts within the selected period. The example includes activity on {formatDate(tip.at, zone, { month: 'short', day: 'numeric' })}. This is a workflow experiment. Savings and quality are untested. Rule {tip.id} v{tip.version} · Catalog {tip.catalogVersion}.</p>
+        <details><summary>How we got this tip <ChevronDown size={13}/></summary><p>{tip.evidence === 'Task request' ? 'A local rule recognized an explicit request and matched usage from the same turn.' : 'We compared recorded token counts within the selected period.'} The example includes activity on {formatDate(tip.at, zone, { month: 'short', day: 'numeric' })}. This is a workflow experiment. Savings and quality are untested. Rule {tip.id} v{tip.version} · Catalog {tip.catalogVersion}.</p>
           <ul>{tip.sources.map(source => <li key={source.id}><a href={source.url} target="_blank" rel="noreferrer">{source.scope}</a></li>)}</ul></details>
       </article>)}
     </> : <div className="card empty-roast"><Flame size={25}/>

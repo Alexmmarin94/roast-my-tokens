@@ -101,7 +101,7 @@ test('production dashboard works across viewports with local and offline data', 
         .locator('option').filter({ hasText: 'Codex account' }).innerText() });
       await page.getByLabel('58% used').waitFor();
       await page.getByRole('button', { name: 'By conversation' }).click();
-      await page.getByRole('button', { name: 'Hide conversation titles' }).click();
+      await page.getByRole('button', { name: 'Show conversation titles' }).click();
       await page.getByRole('button', { name: /Translate the launch invitation/ }).waitFor();
       if (Date.now() >= Date.parse('2026-12-04T00:00:00Z')) {
         await page.getByRole('button', { name: 'Roast my usage' }).click();
@@ -181,4 +181,44 @@ test('browser demo handles imports without collector or third-party requests', {
       }
     } finally { await browser.close(); }
   } finally { await server.close(); }
+});
+
+test('one desktop connection uses the last recorded quota, completes sign-in and restores automatic tips on reopen', { timeout: 55_000 }, async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'roast-connect-'));
+  const sessions = join(dir, 'sessions');
+  await mkdir(sessions);
+  const file = taskRolloutFixture(Date.now() - 10_000, 'local-session', '¿Puedes traducir al inglés: Nos vemos mañana?');
+  file.row('event_msg', { type: 'token_count', info: null, rate_limits: { secondary: { used_percent: 67, window_minutes: 10080, resets_at: Math.floor(Date.now() / 1000) + 3600 } } });
+  await writeFile(join(sessions, 'rollout-local.jsonl'), file.text());
+  await writeFile(join(dir, 'session_index.jsonl'), JSON.stringify({ id: 'local-session', thread_name: 'Local invitation draft' }));
+  const marker = join(dir, 'signed-in');
+  const port = await localPort();
+  const url = `http://127.0.0.1:${port}`;
+  const server = spawn(process.execPath, ['apps/collector/server.ts', '--port', String(port), '--sessions-home', dir,
+    '--data-dir', join(dir, 'app'), '--codex-bin', resolve('fixtures/synthetic/codex-rpc.mjs')],
+  { env: { ...process.env, ROAST_FIXTURE_LOGIN_MARKER: marker }, stdio: ['ignore', 'pipe', 'pipe'] });
+  const ended = new Promise(resolve => server.once('close', resolve));
+  try {
+    await new Promise<void>((ready, reject) => { server.stdout.once('data', () => ready()); server.once('error', reject); server.once('exit', () => reject(new Error('Collector exited before startup.'))); });
+    const browser = await chromium.launch({ executablePath: process.env.ROAST_CHROMIUM || undefined, args: ['--no-sandbox'] });
+    try {
+      const page = await browser.newPage();
+      await page.goto(url);
+      await page.getByRole('button', { name: 'Connect Codex' }).click();
+      await page.getByLabel('67% used').waitFor();
+      await page.getByText('Codex session log · account unknown').waitFor();
+      await page.getByRole('button', { name: 'Sign in with ChatGPT' }).click();
+      await page.getByRole('link', { name: 'Continue in browser' }).waitFor();
+      assert.equal(await page.getByRole('link', { name: 'Continue in browser' }).getAttribute('href'), 'https://auth.openai.com/synthetic-login');
+      await writeFile(marker, 'completed');
+      await page.getByLabel('58% used').waitFor();
+      await page.getByRole('button', { name: 'Roast my usage' }).click();
+      const heading = page.getByRole('heading', { name: 'You assembled a scientific committee for a quick translation.' });
+      await heading.waitFor();
+      assert.match(await page.locator('.finding').first().innerText(), /Local invitation draft/);
+      await page.reload(); await heading.waitFor();
+      const metadata = await page.evaluate(async () => (await fetch('/api/data')).text());
+      assert.doesNotMatch(metadata, /Local invitation draft|Nos vemos mañana|synthetic-login/);
+    } finally { await browser.close(); }
+  } finally { server.kill(); await ended; await rm(dir, { recursive: true, force: true, maxRetries: 3 }); }
 });

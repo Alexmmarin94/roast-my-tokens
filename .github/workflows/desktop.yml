@@ -110,6 +110,8 @@ jobs:
         run: |
           sha256sum *.dmg *.exe > SHA256SUMS.txt
           cat > "$RUNNER_TEMP/desktop-notes.md" <<'NOTES'
+          Choose **Connect Codex** on the dashboard to read local usage, recover conversation names, and generate tips automatically. The desktop app includes the official Codex helper for live quota and optional ChatGPT sign-in. If live quota is unavailable, the dashboard can show the last limit recorded in a local session.
+
           **Mac (Apple silicon and Intel, macOS 13 or later)**
 
           Download **RoastMyTokens-mac-universal.dmg**, open it, drag **RoastMyTokens** onto **Applications**, eject the disk image, then open the app from Applications. If you have the Mac ZIP from v0.3.0, use the new DMG.

@@ -11,6 +11,8 @@ On December 4, 2026, the initial implementation ran on Linux with Node.js 24.22.
 | ChatGPT export | Conversation history for eligible accounts. The regular export does not document exact quota per turn or a complete record of effective model IDs. | Outside initial collection. Personal quota can be entered manually. |
 | OpenAI organization API | Usage and billing for an API organization with suitable permissions. | A separate ledger from subscription quota and credits. |
 
+Desktop 0.4.0 ships a pinned build of the official Codex CLI. The app uses the documented browser sign-in flow, accepts quota snapshots from local `token_count.rate_limits` even when usage counters are absent, and reads conversation names from Codex’s append-only session index and local thread table. Recorded snapshots cannot identify the account or establish the current remaining percentage. [Official Codex release](https://github.com/openai/codex/releases/tag/rust-v0.174.0) · [Session index format](https://github.com/openai/codex/blob/rust-v0.174.0/codex-rs/rollout/src/session_index.rs) · [Authentication protocol](https://github.com/openai/codex/blob/rust-v0.174.0/codex-rs/app-server/README.md)
+
 ## References
 
 - The ccusage Codex adapter documents cumulative deltas, active and archived rollouts, Zstandard, and per-turn model context. [ccusage Codex guide](https://github.com/ccusage/ccusage/blob/b3a135bdd32461b2f18d51c84825776efeaf44c9/docs/guide/codex/index.md)
@@ -20,12 +22,12 @@ On December 4, 2026, the initial implementation ran on Linux with Node.js 24.22.
 
 ## Verify a local account
 
-1. Run `codex --version` and start the dashboard using the README.
-2. In Settings, enable **Read sessions from the configured Codex folder**. Compare an existing session’s tokens across the same time range with its local records or another tool’s report. Check the coverage note in Settings.
-3. Enable **Read quota and available models from Codex**. Compare the percentage, window, and reset time with **Usage** for the same Codex or ChatGPT account. API-key sessions, signed-out accounts, and incompatible CLI versions may return no quota windows.
+1. Open the installed desktop app and choose **Connect Codex**. The official Codex helper ships in the installer. Source builds can use a locally installed helper.
+2. Compare an existing conversation’s name and tokens with its local Codex records for the same period. If the sessions are in another location, select **Choose Codex folder** under **Settings → Data sources**.
+3. If prompted, choose **Sign in with ChatGPT** and complete sign-in in your browser. Compare the live percentage, window, and reset time with **Usage** for the same account. A signed-out account can still have timestamped quota readings in its local sessions.
 4. For a verified fixed window of known duration, select the window and confirm it in Settings. Readings accumulate after collection starts. Forecasts require at least two hours of continuous coverage.
 5. Compare available models with the Codex picker. The local roast requires comparable observations and verified model availability before it suggests a change.
 
-Verification uses existing sessions and metadata requests. Automated tests use synthetic accounts, rollouts, and limits.
+Verification uses existing sessions and metadata requests. The real Codex CLI was checked in a fresh Codex home through the signed-out response and the official browser sign-in URL. Automated tests exercise the sign-in callback and live-quota transition using a synthetic provider. Packaged-app tests open the bundled helper on macOS and Windows.
 
-Task recommendations require a join between an observed usage record and an explicit `user_message` in the same Codex turn. The local rule set recognizes narrow English requests for short translation, copy edits, UI label changes, small format conversions, short summaries, and explicit field extraction. It abstains on ambiguous turns, attachments, inherited context, and unlinked usage. Model availability comes from Codex when connected. Otherwise the advice qualifies any reasoning-effort suggestion.
+Task recommendations link an observed usage record to a user request in the same turn. The parser recognizes explicit user-message events and user-role response items. The local English and Spanish detectors cover short transformations and specific debugging, test-writing, and code-review requests. Other conversations can receive workflow tips from measured token components. It abstains on ambiguous turns, attachments, inherited context, and unlinked usage. Model availability comes from Codex when connected. Otherwise the advice qualifies any reasoning-effort suggestion.

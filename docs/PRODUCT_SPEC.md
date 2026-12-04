@@ -225,7 +225,7 @@ General model documentation helps choose experiments. A claim that money was was
 | R06 | A mechanical request can be implemented by a deterministic local function. | Use the local transformation when it preserves requirements. | The task requires interpretation, external access, or specialist verification. |
 | R07 | High effort accounts for a configured share of observed tokens across enough sessions and the same model offers a lower setting. | Test the lower setting on a future low-risk task. | Availability or comparable observations are missing. |
 
-R01 is the active task detector and joins opted-in task evidence to the same turn’s observed effort. R07 is retained for historical catalogs. Keep unsupported candidates disabled. Conversation titles alone cannot justify a judgment. Rule confidence follows the evidence and classifier coverage.
+R01 joins opted-in task evidence to the same turn’s recorded high effort. R12 matches explicit tasks at other effort levels and common engineering requests. R08–R11 use measured token components for workflow suggestions. R07 is retained for historical catalogs. Keep unsupported candidates disabled. Conversation titles alone cannot justify a judgment. Rule confidence follows the evidence and classifier coverage.
 
 ### 9.2 Evaluate alternatives
 

@@ -8,20 +8,29 @@ import type { Catalog } from '../policies/catalog.ts';
 export const roastLimit = (period: Period) => period === 'today' ? 3 : 5;
 const turnKey = (thread: string, turn: string) => JSON.stringify([thread, turn]);
 
-export function findRoasts(bundle: Catalog, events: UsageEvent[], tasks: TaskEvidence[], available: Availability[], now: number, period: Period) {
+function activeAt(now: number) {
   const date = new Date(now).toISOString().slice(0, 10);
-  const active = (entry: { status: string; effective_from: string | null; effective_to: string | null }) =>
-    entry.status === 'active' && entry.effective_from && entry.effective_from <= date && (!entry.effective_to || date < entry.effective_to);
-  const rule = bundle.recommendation_rules.find(entry => entry.id === 'R01' && active(entry));
-  if (!rule?.high_efforts || !rule.alternative_efforts) return [];
-  const templates = new Map(bundle.roast_templates.flatMap(template => active(template) && template.task_kind && template.task_label
-    ? [[template.task_kind, template] as const] : []));
+  return (row: Catalog['recommendation_rules'][number] | Catalog['roast_templates'][number]) =>
+    row.status === 'active' && row.effective_from && row.effective_from <= date && (!row.effective_to || date < row.effective_to);
+}
+
+function taskByTurn(tasks: TaskEvidence[]) {
   const evidence = new Map<string, TaskKind | null>();
   for (const task of tasks) {
     const key = turnKey(task.thread, task.turn);
     if (!evidence.has(key)) evidence.set(key, task.kind);
     else if (evidence.get(key) !== task.kind) evidence.set(key, null);
   }
+  return evidence;
+}
+
+export function findRoasts(bundle: Catalog, events: UsageEvent[], tasks: TaskEvidence[], available: Availability[], now: number, period: Period) {
+  const active = activeAt(now);
+  const rule = bundle.recommendation_rules.find(entry => entry.id === 'R01' && active(entry));
+  if (!rule?.high_efforts || !rule.alternative_efforts) return [];
+  const templates = new Map(bundle.roast_templates.flatMap(template => active(template) && template.task_kind && template.task_label
+    ? [[template.task_kind, template] as const] : []));
+  const evidence = taskByTurn(tasks);
 
   const matched = new Map<TaskKind, { total: number; turns: Set<string>; examples: Map<string, { event: UsageEvent; total: number }>; records: Set<string> }>();
   for (const event of events) {
@@ -54,7 +63,7 @@ export function findRoasts(bundle: Catalog, events: UsageEvent[], tasks: TaskEvi
     })[0];
     const alternative = match ? `${match.model} at ${match.effort} effort` : null;
     return {
-      id: rule.id + ':' + kind, version: rule.version, catalogVersion: bundle.bundle_version,
+      kind, id: rule.id + ':' + kind, version: rule.version, catalogVersion: bundle.bundle_version,
       topic: template.task_label!, observedModel: modelName(bundle, event.model, event.at), effort: event.effort!, tokens: group.total,
       exampleTokens: total, at: event.at, thread: event.thread, tasks: group.turns.size, records: group.records.size,
       punchline: template.punchline, alternative,
@@ -65,12 +74,10 @@ export function findRoasts(bundle: Catalog, events: UsageEvent[], tasks: TaskEvi
 }
 
 export function findUsageTips(bundle: Catalog, events: UsageEvent[], now: number, slots: number, allowBaseline = true) {
-  const date = new Date(now).toISOString().slice(0, 10);
-  const active = (row: Catalog['recommendation_rules'][number] | Catalog['roast_templates'][number]) =>
-    row.status === 'active' && row.effective_from && row.effective_from <= date && (!row.effective_to || date < row.effective_to);
+  const active = activeAt(now);
   const threads = new Map<string, UsageEvent[]>();
   for (const event of events) {
-    if (event.origin !== 'codex' || !totalTokens(event)) continue;
+    if ((event.origin !== 'codex' && event.origin !== 'agents') || !totalTokens(event)) continue;
     const group = threads.get(event.thread) ?? [];
     group.push(event); threads.set(event.thread, group);
   }
@@ -103,9 +110,36 @@ export function findUsageTips(bundle: Catalog, events: UsageEvent[], now: number
       case 'reasoning': observation = `${quantity} reasoning tokens in one response record.`; break;
       default: observation = `${quantity} observed tokens across ${rows.length} usage ${rows.length === 1 ? 'record' : 'records'}, the highest conversation total for this period.`;
     }
-    tips.push({ id: rule.id, version: rule.version, catalogVersion: bundle.bundle_version, topic: template.task_label,
+    tips.push({ evidence: 'Usage pattern', id: rule.id, version: rule.version, catalogVersion: bundle.bundle_version, topic: template.task_label,
       thread: example.thread, at: example.at, count, observation, punchline: template.punchline,
       advice: template.fallback_without_quality_evaluation, sources: bundle.sources.filter(source => rule.source_ids.includes(source.id)) });
   }
   return tips.sort((a, b) => b.count - a.count).slice(0, Math.max(0, slots));
+}
+
+export function findWorkflowTips(bundle: Catalog, events: UsageEvent[], tasks: TaskEvidence[], now: number, alreadyCovered: TaskKind[]) {
+  const active = activeAt(now);
+  const rule = bundle.recommendation_rules.find(entry => entry.id === 'R12' && active(entry));
+  if (!rule) return [];
+  const evidence = taskByTurn(tasks);
+  const matches = new Map<TaskKind, { event: UsageEvent; tokens: number; total: number }>();
+  for (const event of events) {
+    if (!event.turn || event.origin !== 'codex') continue;
+    const kind = evidence.get(turnKey(event.thread, event.turn));
+    const tokens = totalTokens(event);
+    if (!kind || alreadyCovered.includes(kind) || !tokens) continue;
+    const prior = matches.get(kind);
+    matches.set(kind, { event: prior && prior.tokens >= tokens ? prior.event : event,
+      tokens: Math.max(prior?.tokens ?? 0, tokens), total: (prior?.total ?? 0) + tokens });
+  }
+  return [...matches].sort((a, b) => b[1].total - a[1].total).flatMap(([kind, { event, tokens }]) => {
+    const template = bundle.roast_templates.find(row => row.workflow_kind === kind && active(row));
+    if (!template) return [];
+    const amount = new Intl.NumberFormat('en').format(tokens);
+    return [{ evidence: 'Task request', id: rule.id + ':' + kind, version: rule.version, catalogVersion: bundle.bundle_version,
+      topic: template.task_label, thread: event.thread, at: event.at, count: tokens,
+      observation: `${amount} tokens in a response record from a turn classified as ${template.task_label?.toLowerCase()}.`,
+      punchline: template.punchline, advice: template.fallback_without_quality_evaluation,
+      sources: bundle.sources.filter(source => rule.source_ids.includes(source.id)) }];
+  });
 }

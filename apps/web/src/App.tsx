@@ -6,7 +6,7 @@ import type { Period } from '../../../packages/domain/analytics.ts';
 import { emptyData, importMetadata, mergeData, totalTokens } from '../../../packages/domain/data.ts';
 import type { Availability, Dataset, Quota } from '../../../packages/domain/data.ts';
 import { parseRollout, selectRollouts } from '../../../packages/adapters/rollout.ts';
-import { findRoasts, findUsageTips, roastLimit } from '../../../packages/domain/roast.ts';
+import { findRoasts, findUsageTips, findWorkflowTips, roastLimit } from '../../../packages/domain/roast.ts';
 import { demoAvailability, demoData, demoTasks } from '../../../fixtures/synthetic/demo.ts';
 import { ActivityChart } from './Charts.tsx';
 import { Connection } from './Connection.tsx';
@@ -25,7 +25,7 @@ type Status = { files: number; gaps: number; scanAt: number | null; account: str
   accountState: AccountState; canChooseFolder: boolean; accountError: boolean; models: Availability[]; modelsAt: number | null };
 type Insights = { titles: Record<string, string>; tasks: TaskEvidence[] };
 const noInsights: Insights = { titles: {}, tasks: [] };
-type Collection = { data: Dataset; status: Status; insights?: Insights };
+type Collection = { data: Dataset; status: Status; insights?: Insights; selected?: boolean };
 const browserDemo = import.meta.env.MODE === 'browser-demo';
 const route = (): View => location.pathname === '/compact' ? '/compact' : location.pathname === '/roast' ? '/roast' : '/';
 const periodLabels: Record<Period, string> = { today: 'Day', week: 'Week', month: 'Month', cycle: 'Cycle' };
@@ -207,16 +207,19 @@ export default function App() {
   const data = mode === 'demo' ? demo : realData;
   const windowNow = mode === 'demo' ? Math.max(now, demoClock + 1) : now;
   const accounts = [...new Set(data.quotas.map(quota => quota.account))].sort();
+  const accountState = collection?.status.accountState;
+  const liveAccount = accountState === 'connected' ? collection?.status.account : null;
   const account = accounts.includes(accountChoice) ? accountChoice
-    : accounts.find(id => id === collection?.status.account) ?? data.quotas.reduce<Quota | undefined>((latest, item) => !latest || item.at >= latest.at ? item : latest, undefined)?.account;
+    : accounts.find(id => id === liveAccount) ?? (captureAccount && accounts.includes(logAccount) ? logAccount : undefined) ?? data.quotas.reduce<Quota | undefined>((latest, item) => !latest || item.at >= latest.at ? item : latest, undefined)?.account;
   const accountQuotas = data.quotas.filter(item => item.account === account);
   const windows = latestWindows(accountQuotas);
   const quota = windows.find(row => row.window === windowChoice) ?? windows[0];
   const fixedKey = quota?.provenance === 'provider_reported' && !quota.source && quota.reset && quota.duration ? quota.account + '/' + quota.window : null;
   const fixed = fixedKey != null && fixedWindows.includes(fixedKey);
   const inferredStart = fixed && quota?.reset && quota.duration ? quota.reset - quota.duration * 60_000 : null;
+  const accountUnavailable = captureAccount && accountState && accountState !== 'connected' && accountState !== 'idle';
   const stale = Boolean(quota?.provenance === 'provider_reported'
-    && (quota.source === 'session_log' || (!collection && offlineKnown) || now - quota.at > bundle.app_defaults.stale_after_seconds * 1000));
+    && (quota.source === 'session_log' || accountUnavailable || (!collection && offlineKnown) || now - quota.at > bundle.app_defaults.stale_after_seconds * 1000));
   const cycleStart = quota?.reset && quota.reset > windowNow ? quota.start ?? inferredStart : null;
   const segment = quota ? quotaSegment(accountQuotas, quota).map(row => fixed ? { ...row, semantics: 'fixed' as const, start: inferredStart } : row) : [];
   const pace = stale ? null : estimatePace(segment, windowNow, bundle.app_defaults, reserve);
@@ -237,8 +240,9 @@ export default function App() {
   const available = mode === 'demo' ? demoAvailability : captureAccount && collection?.status.modelsAt
     && now - collection.status.modelsAt < bundle.app_defaults.stale_after_seconds * 1000 ? collection.status.models : [];
   const roastEvents = view === '/roast' ? within(events, roastInterval) : [];
+  const reviewedTasks = mode === 'demo' ? demoTasks(roastEvents) : [...(autoInsights && captureFiles ? insights.tasks : []), ...taskRecords];
   const findings = view === '/roast'
-    ? findRoasts(bundle, roastEvents, mode === 'demo' ? demoTasks(roastEvents) : [...(autoInsights && captureFiles ? insights.tasks : []), ...taskRecords], available, windowNow, roastPeriod) : [];
+    ? findRoasts(bundle, roastEvents, reviewedTasks, available, windowNow, roastPeriod) : [];
   const displayedAccount = (id: string) => {
     if (id === logAccount) return 'Session log (account unknown)';
     if (id === 'manual:default') return 'Manual account';
@@ -253,7 +257,10 @@ export default function App() {
     const title = (captureFiles && autoInsights ? insights.titles[id] : undefined) ?? importTitles[id] ?? row?.title;
     return title || (row ? `${row.origins.has('agents') ? 'Agent session' : 'Conversation'} · ${formatDate(row.observedAt, zone, { month: 'short', day: 'numeric' })}, ${clock(row.observedAt, zone)}` : alias(id));
   };
-  const usageTips = view === '/roast' && mode === 'local' ? findUsageTips(bundle, roastEvents, windowNow, roastLimit(roastPeriod) - findings.length, findings.length === 0) : [];
+  const slots = roastLimit(roastPeriod) - findings.length;
+  const workflows = view === '/roast' && mode === 'local' && slots > 0 ? findWorkflowTips(bundle, roastEvents, reviewedTasks, windowNow, findings.map(tip => tip.kind)).slice(0, slots) : [];
+  const usageTips = [...workflows, ...(view === '/roast' && mode === 'local' && workflows.length < slots
+    ? findUsageTips(bundle, roastEvents, windowNow, slots - workflows.length, !findings.length && !workflows.length) : [])];
   const roastSessions = view === '/roast' ? rankings(roastEvents, 'thread').slice(0, 60).map(row => ({ id: row.id, label: threadLabel(row.id) })) : [];
   const status = collection?.status;
   const updatedAt = quota?.at ?? status?.scanAt;
@@ -433,7 +440,7 @@ export default function App() {
                   {quota.reset && <small>{formatDate(quota.reset, zone, { weekday: 'short', day: 'numeric', month: 'short' })} · {clock(quota.reset, zone)}</small>}</div></div>
               </> : <div><strong>Quota unavailable</strong>{availableCollector ? <Connection {...connection}/> : <><p className="helper">{browserDemo ? 'Import a session file or add a reading.' : collectorState === 'checking' ? 'Connecting to the local collector…' : 'The local collector is offline.'}</p><button className="text-button" onClick={() => browserDemo ? setSettings(true) : void reconnect()} type="button">{browserDemo ? 'Set up' : 'Reconnect'} <ArrowRight size={14}/></button></>}</div>}
             </div></div>
-            {quota && availableCollector && (!connection.connected || (quota.source === 'session_log' && connection.accountState !== 'connected')) && <Connection {...connection}/>}
+            {quota && availableCollector && (!connection.connected || (captureAccount && connection.accountState !== 'connected')) && <Connection {...connection}/>}
             <div className="meter-note" title={quota?.provenance === 'provider_reported' ? quota.name : undefined}>
               <span><i className={stale ? 'warning-dot' : 'muted-dot'}/>{quota?.provenance === 'user_entered' ? 'Manual reading' : quota?.source === 'session_log' ? 'Codex session log · account unknown' : quota?.provenance === 'provider_reported' ? 'Codex App Server' : mode === 'demo' ? 'Simulated quota' : 'Waiting for a reading'}</span>
               {quota?.source === 'session_log' ? <span className="warning-text">Last recorded {formatDate(quota.at, zone, { month: 'short', day: 'numeric' })} · {clock(quota.at, zone)}</span> : stale ? <span className="warning-text">Outdated reading</span> : quota && <span>{clock(quota.at, zone)}</span>}
@@ -470,7 +477,7 @@ export default function App() {
                 <button aria-pressed={rank === 'thread'} onClick={() => { setRank('thread'); setOpened(null); setShowAll(false); }} type="button">By conversation</button>
               </div></div>
             <div className="ranking-caption"><span>{periods.find(item => item.id === period)?.detail} · {sourceLabel}</span>
-              <button type="button" className="text-button privacy-toggle" aria-pressed={privateMode} aria-label="Hide conversation titles" onClick={() => setPrivate(!privateMode)}><EyeOff size={15}/></button></div>
+              <button type="button" className="text-button privacy-toggle" aria-pressed={privateMode} aria-label={privateMode ? 'Show conversation titles' : 'Hide conversation titles'} onClick={() => setPrivate(!privateMode)}><EyeOff size={15}/>{rank === 'thread' && (privateMode ? 'Show titles' : 'Hide titles')}</button></div>
             {rankRows.length ? <div className="ranking-list">
               {rankRows.slice(0, rankLimit).map((row, i) => <div className="rank-item" key={row.id}><button className="rank-row" type="button" aria-expanded={opened === row.id}
                 onClick={() => setOpened(opened === row.id ? null : row.id)}>
@@ -505,9 +512,12 @@ export default function App() {
     {settings && <Settings onClose={() => setSettings(false)} zone={zone} setZone={value => { setZone(value); savePreference('zone', value); }}
       privateMode={privateMode} onPrivacy={setPrivate} reserve={reserve} onReserve={value => { setReserve(value); savePreference('reserve', value); }}
       onImport={importFiles} onManual={addManual} data={realData} collector={availableCollector} busy={busy} captureFiles={captureFiles} captureAccount={captureAccount}
-      scanAt={status?.scanAt ?? null} accountAt={status?.accountAt ?? null} gaps={status?.gaps ?? 0} accountError={status?.accountError ?? false}
+      scanAt={status?.scanAt ?? null} accountAt={status?.accountAt ?? null} gaps={status?.gaps ?? 0}
       browserDemo={browserDemo} connection={connection} collectorState={collectorState} onReconnect={reconnect} autoInsights={autoInsights} onInsights={changeInsights} files={status?.files ?? 0}
-      onFolder={status?.canChooseFolder ? async () => { await collectorRequest('folder', 'POST'); changeCapture('files', true); await refresh(true, false); } : undefined}
+      onFolder={status?.canChooseFolder ? async () => {
+        const response = await collectorRequest('folder', 'POST').catch(() => { throw new Error('Choose a Codex home containing sessions or archived_sessions.'); });
+        if (response.selected) { setInsights(noInsights); changeCapture('files', true); await refresh(true, false); }
+      } : undefined}
       onCapture={changeCapture} onRefresh={() => void refresh(captureFiles, captureAccount)} onClear={clearData} exclusions={exclude.length}
       onRestore={() => setExclusions([])} onCatalog={changeCatalog} policyVersion={bundle.bundle_version}
       previousVersion={previousVersion} onCatalogRevert={revertCatalog}

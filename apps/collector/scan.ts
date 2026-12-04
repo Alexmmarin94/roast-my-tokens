@@ -8,12 +8,14 @@ import { createRolloutParser, selectRollouts } from '../../packages/adapters/rol
 import type { Rollout } from '../../packages/adapters/rollout.ts';
 import type { TaskEvidence } from '../../packages/domain/tasks.ts';
 
-async function* rolloutFiles(dir: string): AsyncGenerator<string> {
-  const stat = await lstat(dir).catch(() => null);
+async function* rolloutFiles(dir: string, unreadable: () => void): AsyncGenerator<string> {
+  const stat = await lstat(dir).catch((error: NodeJS.ErrnoException) => { if (error.code !== 'ENOENT') unreadable(); return null; });
   if (!stat?.isDirectory() || stat.isSymbolicLink()) return;
-  for await (const entry of await opendir(dir)) {
+  const directory = await opendir(dir).catch(() => { unreadable(); return null; });
+  if (!directory) return;
+  for await (const entry of directory) {
     const path = join(dir, entry.name);
-    if (entry.isDirectory()) yield* rolloutFiles(path);
+    if (entry.isDirectory()) yield* rolloutFiles(path, unreadable);
     else if (entry.isFile() && /^rollout-.*\.jsonl(?:\.zst)?$/.test(entry.name)) yield path;
   }
 }
@@ -34,12 +36,12 @@ export function createScanner(root: string) {
   const cache = new Map<string, { signature: string; rollout: Rollout }>();
   const persisted = new Map<string, Rollout>();
   let selectedPaths = new Map<string, string>();
-  async function scan(inspectTasks = false) {
+  async function scan(inspectTasks = false, since = 0) {
     const paths = new Set<string>();
-    for (const dir of ['sessions', 'archived_sessions']) {
-      for await (const path of rolloutFiles(join(root, dir))) paths.add(path);
-    }
     let errors = 0;
+    for (const dir of ['sessions', 'archived_sessions']) {
+      for await (const path of rolloutFiles(join(root, dir), () => { errors++; })) paths.add(path);
+    }
     const parsed: Rollout[] = [];
     const pathByRollout = new Map<Rollout, string>();
     for (const path of paths) {
@@ -59,7 +61,7 @@ export function createScanner(root: string) {
       } catch {
         errors++;
         const previous = cache.get(path);
-        if (previous) parsed.push(previous.rollout);
+        if (previous) { parsed.push(previous.rollout); pathByRollout.set(previous.rollout, path); }
       }
     }
     for (const path of cache.keys()) if (!paths.has(path)) cache.delete(path);
@@ -69,9 +71,13 @@ export function createScanner(root: string) {
       return file && rollout.thread ? [[rollout.thread, file] as const] : [];
     }));
     const changed = chosen.filter(rollout => persisted.get(rollout.thread!) !== rollout);
-    const titles = inspectTasks ? await conversationTitles(root, new Set(selectedPaths.keys())) : new Map<string, string>();
-    for (const rollout of chosen) if (rollout.preview && !titles.has(rollout.thread!)) titles.set(rollout.thread!, rollout.preview);
-    return { insights: { titles: Object.fromEntries(titles), tasks: chosen.flatMap(item => item.tasks) },
+    const recent = inspectTasks ? chosen.filter(rollout => rollout.events.some(event => event.at >= since)) : [];
+    const titles = await conversationTitles(root, new Set(recent.map(rollout => rollout.thread!)));
+    for (const rollout of recent) if (rollout.preview && !titles.has(rollout.thread!)) titles.set(rollout.thread!, rollout.preview);
+    return { insights: { titles: Object.fromEntries(titles), tasks: recent.flatMap(item => {
+      const turns = new Set(item.events.filter(event => event.at >= since && event.turn).map(event => event.turn));
+      return item.tasks.filter(task => turns.has(task.turn));
+    }) },
       quotas: changed.flatMap(item => item.quotas), rollouts: changed, files: paths.size, gaps: errors + parsed.reduce((sum, item) => sum + item.gaps, 0),
       commit() { for (const rollout of changed) persisted.set(rollout.thread!, rollout); } };
   };

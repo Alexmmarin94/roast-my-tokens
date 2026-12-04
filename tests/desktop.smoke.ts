@@ -36,7 +36,7 @@ test('installed app opens its own local dashboard with demo mode absent', { time
     const desktop = await _electron.launch({
       executablePath: exe,
       args: process.platform === 'linux' ? ['--ozone-platform=headless', '--no-sandbox'] : [],
-      env: { ...process.env, ROAST_DATA_DIR: profile, CODEX_HOME: sessionsHome, ...(helper ? { ROAST_CODEX_BIN: helper } : {}) },
+      env: { ...process.env, ROAST_DATA_DIR: profile, CODEX_HOME: sessionsHome, ROAST_CODEX_BIN: '' },
     });
     try {
       const window = await desktop.firstWindow();

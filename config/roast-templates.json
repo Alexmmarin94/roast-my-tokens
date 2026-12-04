@@ -186,5 +186,149 @@
     "task_label": "Conversation benchmark",
     "punchline": "First place in your token budget. The trophy is more tokens.",
     "fallback_without_quality_evaluation": "Use this conversation as a benchmark. On the next comparable request, name the deliverable and one acceptance check up front. Compare the next turn’s input and output with this record before changing models."
+  },
+  {
+    "id": "workflow_debugging",
+    "version": "1.0.0",
+    "status": "active",
+    "source_ids": [
+      "S8"
+    ],
+    "verified_at": "2026-12-05",
+    "effective_from": "2026-12-04",
+    "effective_to": null,
+    "scope": "Workflow advice for an explicit request linked to observed usage in the same turn.",
+    "workflow_kind": "debugging",
+    "task_label": "Debugging",
+    "punchline": "The bug has a detective. Give the detective a witness.",
+    "fallback_without_quality_evaluation": "Start the next debugging turn with one failing example, the expected result, and the actual error. Ask for the smallest test that separates the two likeliest causes before requesting a patch."
+  },
+  {
+    "id": "workflow_write_tests",
+    "version": "1.0.0",
+    "status": "active",
+    "source_ids": [
+      "S8"
+    ],
+    "verified_at": "2026-12-05",
+    "effective_from": "2026-12-04",
+    "effective_to": null,
+    "scope": "Workflow advice for an explicit request linked to observed usage in the same turn.",
+    "workflow_kind": "write_tests",
+    "task_label": "Test writing",
+    "punchline": "The tests are interviewing for quality assurance. Give them an audition.",
+    "fallback_without_quality_evaluation": "Give the next test request one normal input, one boundary case, and the behavior that must fail on the old code. Ask for the assertions before expanding the suite."
+  },
+  {
+    "id": "workflow_code_review",
+    "version": "1.0.0",
+    "status": "active",
+    "source_ids": [
+      "S8"
+    ],
+    "verified_at": "2026-12-05",
+    "effective_from": "2026-12-04",
+    "effective_to": null,
+    "scope": "Workflow advice for an explicit request linked to observed usage in the same turn.",
+    "workflow_kind": "code_review",
+    "task_label": "Code review",
+    "punchline": "The diff is in the witness box. Ask it a specific question.",
+    "fallback_without_quality_evaluation": "For the next review, name the behavior the patch must preserve. Ask for findings ordered by impact, each with a file location and a reproduction or test."
+  },
+  {
+    "id": "workflow_short_translation",
+    "version": "1.0.0",
+    "status": "active",
+    "source_ids": [
+      "S8"
+    ],
+    "verified_at": "2026-12-05",
+    "effective_from": "2026-12-04",
+    "effective_to": null,
+    "scope": "Workflow advice for an explicit request linked to observed usage in the same turn.",
+    "workflow_kind": "short_translation",
+    "task_label": "Translation brief",
+    "punchline": "Your sentence needed a passport. Give it a destination.",
+    "fallback_without_quality_evaluation": "Name the target language, locale, and tone, then ask for just the translation. Keep any terms that must stay unchanged in a short list."
+  },
+  {
+    "id": "workflow_copy_edit",
+    "version": "1.0.0",
+    "status": "active",
+    "source_ids": [
+      "S8"
+    ],
+    "verified_at": "2026-12-05",
+    "effective_from": "2026-12-04",
+    "effective_to": null,
+    "scope": "Workflow advice for an explicit request linked to observed usage in the same turn.",
+    "workflow_kind": "copy_edit",
+    "task_label": "Copy editing",
+    "punchline": "The red pen would like to know where its jurisdiction ends.",
+    "fallback_without_quality_evaluation": "Specify spelling, grammar, or tone and ask for only the edited passage. Use a diff when you want to check exactly what changed."
+  },
+  {
+    "id": "workflow_label_change",
+    "version": "1.0.0",
+    "status": "active",
+    "source_ids": [
+      "S8"
+    ],
+    "verified_at": "2026-12-05",
+    "effective_from": "2026-12-04",
+    "effective_to": null,
+    "scope": "Workflow advice for an explicit request linked to observed usage in the same turn.",
+    "workflow_kind": "label_change",
+    "task_label": "Interface copy",
+    "punchline": "One button label. Keep the meeting to one button.",
+    "fallback_without_quality_evaluation": "Give the old and new labels, the screen, and a single acceptance check. Request only that change and inspect the resulting diff."
+  },
+  {
+    "id": "workflow_format_conversion",
+    "version": "1.0.0",
+    "status": "active",
+    "source_ids": [
+      "S8"
+    ],
+    "verified_at": "2026-12-05",
+    "effective_from": "2026-12-04",
+    "effective_to": null,
+    "scope": "Workflow advice for an explicit request linked to observed usage in the same turn.",
+    "workflow_kind": "format_conversion",
+    "task_label": "Format conversion",
+    "punchline": "Your table has a new outfit. Check that it kept its pockets.",
+    "fallback_without_quality_evaluation": "Specify the target columns or keys and one expected output row. Compare record counts before using the conversion."
+  },
+  {
+    "id": "workflow_short_summary",
+    "version": "1.0.0",
+    "status": "active",
+    "source_ids": [
+      "S8"
+    ],
+    "verified_at": "2026-12-05",
+    "effective_from": "2026-12-04",
+    "effective_to": null,
+    "scope": "Workflow advice for an explicit request linked to observed usage in the same turn.",
+    "workflow_kind": "short_summary",
+    "task_label": "Summarizing",
+    "punchline": "The summary has a word budget. Give it the number.",
+    "fallback_without_quality_evaluation": "Name the intended reader, the maximum length, and the decision they need. Check the summary against the source before sharing."
+  },
+  {
+    "id": "workflow_field_extraction",
+    "version": "1.0.0",
+    "status": "active",
+    "source_ids": [
+      "S8"
+    ],
+    "verified_at": "2026-12-05",
+    "effective_from": "2026-12-04",
+    "effective_to": null,
+    "scope": "Workflow advice for an explicit request linked to observed usage in the same turn.",
+    "workflow_kind": "field_extraction",
+    "task_label": "Field extraction",
+    "punchline": "Your list has been subpoenaed. Specify which fields have to testify.",
+    "fallback_without_quality_evaluation": "Name the exact fields and what to return when a field is missing. Request one record per source item and check the count."
   }
 ]

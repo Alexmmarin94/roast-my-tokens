@@ -4,15 +4,16 @@ A local-first dashboard for Codex usage, quota, and practical advice. Add a roas
 
 ## Privacy first
 
-**Capture is off by default.** The desktop app opens into local data. Reading Codex session metadata and checking your account quota are separate choices in **Settings → Data sources**. The browser demo starts with sample data. Only the demo offers the **Demo mode / Local data** selector.
+**You choose when to connect.** Click **Connect Codex** to read local session activity and conversation names, analyze requests on your device for tips, and check the quota for your Codex sign-in. The app remembers this choice. You can turn each source off in **Settings → Data sources**. The browser demo starts with sample data.
 
-| Mode | What it reads | Where the data goes |
+| Source | What RoastMyTokens reads | Where it goes |
 | --- | --- | --- |
-| Browser demo | Built-in sample sessions. If you choose a file or enter a quota reading, the browser processes it on your device. | Imported metadata and manual readings stay in that browser profile. The demo has no collector and does not ask you to sign in. |
-| Local session collection | Session files under the configured Codex directory. The parser extracts timestamps, session identifiers, token counts, models, and settings. | The loopback collector writes metadata to local SQLite. The dashboard keeps a browser copy for offline use. |
-| Local account lookup | Codex quota, reset times, and model availability obtained through your existing Codex sign-in. | The Codex CLI makes the provider requests. RoastMyTokens keeps returned quota readings under a local pseudonymous identifier. |
+| Codex on this device | Session metadata, recorded quota windows, and model settings from local session files. | Usage and quota metadata go to local SQLite and the dashboard’s offline cache. Session-log quota is timestamped and labeled with an unknown account. |
+| Conversation names and automatic tips | Saved Codex names or a short preview of the first user request, plus user requests used to classify tasks. | Display names, previews, and task categories stay in memory. They are excluded from the usage database, offline cache, and metadata exports. |
+| Live account lookup | Account status, quota windows, and available models through the official Codex helper. | Codex contacts OpenAI. Sign-in opens in your browser and Codex manages its credentials. The app stores a salted account identifier with live readings. |
+| Browser demo | Sample sessions or files you choose to import. | Imports are processed in the browser. The demo has no account connection or automatic access to local folders. |
 
-RoastMyTokens has no app telemetry. Normal collection extracts metadata and discards prompts, responses, tool output, and file paths. For task-level advice, you can explicitly select sessions or files in **Roast me → Analyze task prompts**. The app reads user messages on your device, keeps only task categories and session and turn IDs in memory, and sends no prompts to an AI service.
+RoastMyTokens has no app telemetry. Its roast rules run locally and send no prompts to an AI service.
 
 **You control the history.** Settings lets you hide display titles, export metadata, pause capture, and clear the app’s history. The collector prunes metadata older than 90 days at startup and when it collects data. Browser imports and readings remain until you clear them. Exports can contain usage timestamps, session IDs, and account labels you entered. Review them before sharing. [Privacy and storage details](docs/PRIVACY.md)
 
@@ -39,11 +40,19 @@ The [release notes](https://github.com/Alexmmarin94/roast-my-tokens/releases/lat
 
 **Windows** — Download the x64 installer and open RoastMyTokens from the Start menu. The Windows installer is unsigned. [GitHub Releases](https://github.com/Alexmmarin94/roast-my-tokens/releases/latest)
 
-Both desktop packages include their own runtime. The Codex CLI is needed only for live provider quota and verified model availability. Session files and manual readings work without the CLI.
+Both desktop packages include their runtime and the official OpenAI Codex helper.
+
+## Connect your usage
+
+1. Open **RoastMyTokens** and choose **Connect Codex** on the dashboard. The app looks in your Codex home, usually **~/.codex**, including archived sessions.
+2. If Codex already has a ChatGPT sign-in, your live quota appears when the provider returns it. Otherwise choose **Sign in with ChatGPT**, finish in your browser, and return to the dashboard. A quota window recorded in a session can appear immediately with its original timestamp.
+3. Choose **Top usage → By conversation** to see names from Codex. Open **Roast me → Week** for recommendations from those conversations. Your connection and analysis preferences carry over when you reopen the app.
+
+If no files appear, **Settings → Data sources → Choose Codex folder** lets you select a different local Codex home or its sessions folder. Signing in provides Codex account metadata. Conversation-level rankings and tips cover the sessions on this computer. ChatGPT web conversations are outside that source.
 
 ## Run from the terminal
 
-Use Node.js 24.12 or later. To check a live quota and see your account’s available models, install the Codex CLI and sign in through Codex.
+Use Node.js 24.12 or later. For live quota and account-specific models from a source build, install the Codex CLI or use the Codex app installed in Applications on your Mac. **Connect Codex** will offer to sign you in when needed.
 
 ```sh
 npm ci
@@ -53,7 +62,7 @@ npm start
 
 Open the [local dashboard](http://127.0.0.1:4173) or [compact view](http://127.0.0.1:4173/compact). For a desktop window from source, run `npm run build:desktop` and then `npm run desktop`. Both versions open directly to local data.
 
-In **Settings → Data sources**, choose one or both sources.
+The source build also supports **Connect Codex**. Individual source controls are available under **Settings → Data sources**.
 
 - **Read sessions from the configured Codex folder** reads `sessions/` and `archived_sessions/`. The rankings show activity observed in those files during the selected period.
 - **Read quota and available models from Codex** queries the App Server using the active Codex account. Manual readings are available when the account or CLI version lacks quota support.
@@ -66,9 +75,9 @@ The browser can import Codex `.jsonl` files and RoastMyTokens metadata `.json` e
 
 ## Get a roast
 
-Open **Roast me**, choose a period, and select the sessions you want analyzed. Day shows the top three distinct tips. Week, Month, and Cycle show the top five. If the app finds fewer supported tasks, it shows what it found.
+Once connected, open **Roast me** and choose a period. The dashboard automatically rechecks the local sources while it is open. Day shows the top three distinct tips. Week, Month, and Cycle show the top five. If the app finds fewer supported tasks, it shows what it found.
 
-Each card pairs a joke about the observed task with a specific model or effort suggestion and a prompt or workflow change. Open **How we got this tip** to see how the app linked the task, reasoning effort, and tokens. It is an experiment for next time. The app has not measured individual savings or tested the alternative’s quality.
+A matched task can yield a model, effort, or workflow suggestion. For other conversations, recorded input, output, or reasoning can support a practical tip. Open **How we got this tip** to see how the app linked the task, reasoning effort, and tokens. It is an experiment for next time. The app has not measured individual savings or tested the alternative’s quality.
 
 ## Browser demo build
 

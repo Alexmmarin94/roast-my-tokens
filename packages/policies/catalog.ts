@@ -46,7 +46,7 @@ const rule = record.extend({
 });
 const template = record.extend({
   punchline: z.string(), spicy_punchline: z.string().optional(), fallback_without_quality_evaluation: z.string(),
-  task_kind: taskKind.optional(), task_label: z.string().min(1).optional(),
+  workflow_kind: taskKind.optional(), task_kind: taskKind.optional(), task_label: z.string().min(1).optional(),
 });
 const bundleSchema = z.object({
   schema_version: z.literal('2.0.0'), bundle_id: id, bundle_version: version,
@@ -117,7 +117,9 @@ export function validateCatalog(input: unknown): Catalog {
     const usageRule = candidate.pattern && candidate.minimum_records && candidate.minimum_tokens
       && candidate.alternative_strategy === 'suggest_workflow_experiment'
       && candidate.required_evidence.join() === 'observed_token_components';
-    if (!usageRule && (!lowerEffort || (!taskRule && !historicalRule))) throw new Error('Unsupported active rule or evidence requirements.');
+    const workflowRule = candidate.id === 'R12' && candidate.alternative_strategy === 'suggest_task_workflow'
+      && candidate.required_evidence.slice().sort().join() === 'matching_turn_usage,task_content';
+    if (!workflowRule && !usageRule && (!lowerEffort || (!taskRule && !historicalRule))) throw new Error('Unsupported active rule or evidence requirements.');
   }
 
   const datedRates: { scope: string; from: string; to: string }[] = [];

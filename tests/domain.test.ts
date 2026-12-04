@@ -88,6 +88,8 @@ test('task detector requires narrow requests with supplied input and skips ambig
   assert.equal(detectTask('Convert this CSV to JSON: name,age\nAvery,42'), 'format_conversion');
   assert.equal(detectTask('Summarize this note in one sentence: The workshop is now on Thursday and lunch is provided.'), 'short_summary');
   assert.equal(detectTask('Extract only headings from this text: Schedule and Agenda'), 'field_extraction');
+  assert.equal(detectTask('Hola, ¿me podrías por favor investigar este error de importación?'), 'debugging');
+  assert.equal(detectTask('Why does my desktop app crash when the export finishes?'), 'debugging');
   for (const prompt of [
     'Translation', 'Translate this into English', 'Translate to French: Check the medical dosage.',
     'Translate to French: See you tomorrow, and then write a legal contract.',
@@ -141,4 +143,20 @@ test('older manual quota readings keep their IDs and merge with the English defa
   assert.equal(quotas[0].account, 'manual:default');
   assert.equal(quotas[0].name, 'Manual reading');
   assert.equal(quotas[1].account, explicit.account);
+});
+
+test('practical advice uses the recorded turn at ordinary effort and has a measurable fallback', async () => {
+  const { findUsageTips, findWorkflowTips } = await import('../packages/domain/roast.ts');
+  const { parseRollout } = await import('../packages/adapters/rollout.ts');
+  const { taskRolloutFixture } = await import('../fixtures/synthetic/contracts.ts');
+  const { events, tasks } = parseRollout(taskRolloutFixture(when, 'thread', 'Revisa este pull request y señala los errores.').text(), true);
+  const ordinary = events.map(event => ({ ...event, effort: 'medium' }));
+  const tips = findWorkflowTips(catalog, ordinary, tasks, when, []);
+  assert.equal(tips[0].topic, 'Code review'); assert.equal(tips[0].thread, 'thread');
+  assert.match(tips[0].observation, /550 tokens/);
+  assert.equal(findWorkflowTips(catalog, ordinary, tasks.map(task => ({ ...task, turn: 'other' })), when, []).length, 0);
+  assert.match(findUsageTips(catalog, ordinary, when, 3)[0].observation, /2,080 observed tokens/);
+  assert.match(findUsageTips(catalog, ordinary.map(event => ({ ...event, origin: 'agents' })), when, 3)[0].observation, /2,080 observed tokens/);
+  assert.deepEqual(findUsageTips(catalog, ordinary, when, 3, false), []);
+  assert.deepEqual(findUsageTips(catalog, [], when, 3), []);
 });

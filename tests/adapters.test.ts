@@ -111,3 +111,50 @@ test('task classification is opt-in and links only to observed usage in the same
   assert.ok(!JSON.stringify(reviewed).includes('PRIVATE SYNTHETIC TEXT'));
   assert.equal(parseRollout(taskRolloutFixture(when, 'child', undefined, true).text(), true).tasks.length, 0);
 });
+
+test('log quota survives missing token info and stays separate from live account history', () => {
+  const file = rolloutFixtures(when, 'quota-thread');
+  file.row('event_msg', { type: 'token_count', info: null, rate_limits: { primary: { used_percent: 28, window_minutes: 300, resets_at: 1893456000 },
+    secondary: { used_percent: 58, window_minutes: 10080, resets_at: null } } });
+  file.row('event_msg', { type: 'token_count', info: null, rate_limits: { primary: { used_percent: 102.5, window_minutes: 300, resets_at: 1893456000 } } });
+  const result = parseRollout(file.text());
+  assert.deepEqual(result.quotas.map(row => [row.used, row.account, row.source, row.reset]),
+    [[102.5, 'session:unattributed', 'session_log', 1893456000000], [58, 'session:unattributed', 'session_log', null]]);
+  assert.equal(result.events.length, 2);
+});
+
+test('automatic analysis resolves renamed, database and request labels without storing them in events', async () => {
+  const { DatabaseSync } = await import('node:sqlite');
+  const dir = await mkdtemp(join(tmpdir(), 'roast-names-'));
+  try {
+    await mkdir(join(dir, 'sessions'));
+    for (const id of ['one', 'two', 'three']) {
+      await writeFile(join(dir, 'sessions', `rollout-${id}.jsonl`), taskRolloutFixture(when, id, '¿Puedes traducir al inglés: Nos vemos mañana?').text());
+    }
+    const db = new DatabaseSync(join(dir, 'state_5.sqlite'));
+    db.exec("CREATE TABLE threads(id TEXT, title TEXT); INSERT INTO threads VALUES ('one', 'Old SQL name'), ('two', 'Stored conversation name')"); db.close();
+    const index = join(dir, 'session_index.jsonl');
+    await writeFile(index, '{"id":"one","thread_name":"Old name"}\n{"id":"one","thread_name":"Release invitation"}\n');
+    const scan = createScanner(dir);
+    const basic = await scan(); basic.commit(); assert.deepEqual(basic.insights, { titles: {}, tasks: [] });
+    const detailed = await scan(true); detailed.commit();
+    assert.deepEqual(detailed.insights.titles, { one: 'Release invitation', two: 'Stored conversation name', three: '¿Puedes traducir al inglés: Nos vemos mañana?' });
+    assert.equal(detailed.insights.tasks.length, 3);
+    assert.ok(detailed.rollouts.flatMap(item => item.events).every(row => row.title === undefined));
+    await writeFile(index, '{"id":"one","thread_name":"Renamed invitation"}\n');
+    const changed = await scan(true);
+    assert.equal(changed.rollouts.length, 0); assert.equal(changed.insights.titles.one, 'Renamed invitation');
+    assert.deepEqual((await scan()).insights, { titles: {}, tasks: [] });
+  } finally { await rm(dir, { recursive: true, force: true }); }
+});
+
+test('response-item-only messages match their own turn and duplicate mirrors yield a single task', () => {
+  const file = taskRolloutFixture(when, 'thread');
+  const lines = file.lines.filter(line => (line as { payload: { type?: string } }).payload.type !== 'user_message');
+  const pos = lines.findIndex(line => (line as { payload: { turn_id?: string; model?: string } }).payload.turn_id && (line as { payload: { model?: string } }).payload.model);
+  const input = { type: 'response_item', payload: { type: 'message', role: 'user', content: [{ type: 'input_text', text: 'Write unit tests for the invoice parser' }] } };
+  lines.splice(pos + 1, 0, input);
+  assert.equal(parseRollout(lines.map(row => JSON.stringify(row)).join('\n'), true).tasks[0]?.kind, 'write_tests');
+  lines.splice(pos + 2, 0, { type: 'event_msg', payload: { type: 'user_message', message: 'Write unit tests for the invoice parser' } });
+  assert.equal(parseRollout(lines.map(row => JSON.stringify(row)).join('\n'), true).tasks.length, 1);
+});

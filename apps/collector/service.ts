@@ -68,7 +68,7 @@ export function startCollector({ port, dist, dataDir, sessionsHome, codexBin, bu
     if (scanRunning && details !== scanningDetails) { await scanRunning.catch(() => {}); return syncFiles(details); }
     scanningDetails = details;
     scanRunning ??= (async () => {
-      const next = await scan(details);
+      const next = await scan(details, cutoff());
       db.save(next.rollouts, next.quotas, cutoff());
       next.commit();
       Object.assign(status, { files: next.files, gaps: next.gaps, scanAt: Date.now() });
@@ -108,7 +108,7 @@ export function startCollector({ port, dist, dataDir, sessionsHome, codexBin, bu
   function beginLogin() {
     if (signingIn) return Promise.resolve(signingIn.url);
     if (startingLogin) return startingLogin;
-    if (status.accountState !== 'signed_out' && status.accountState !== 'login_failed') throw new Error('Check the current account before signing in.');
+    if (!['signed_out', 'other_account', 'login_failed'].includes(status.accountState)) throw new Error('Check the current account before signing in.');
     status.accountState = 'signing_in';
     startingLogin = (async () => {
       const login = await startCodexLogin(executable());
@@ -116,7 +116,7 @@ export function startCollector({ port, dist, dataDir, sessionsHome, codexBin, bu
       void login.done.then(async success => {
         if (signingIn !== login) return;
         signingIn = null;
-        if (success) { await syncAccount(true); }
+        if (success) { await startingLogin; await syncAccount(true); }
         else status.accountState = 'login_failed';
       });
       if (openLoginUrl) await openLoginUrl(login.url).catch(() => undefined);
@@ -161,7 +161,7 @@ export function startCollector({ port, dist, dataDir, sessionsHome, codexBin, bu
             codexDirectory = folder; scan = createScanner(folder);
             Object.assign(status, { scanAt: null, files: 0, gaps: 0 });
           }
-          return json(response, 200, { data: db.read(), status });
+          return json(response, 200, { data: db.read(), status, selected: Boolean(folder) });
         }
         if (path === '/api/analyze') {
           const threads = await requestedThreads(request);
