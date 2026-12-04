@@ -9,21 +9,64 @@ permissions:
   contents: read
 
 jobs:
-  package:
+  mac:
+    name: Build universal Mac disk image
+    runs-on: macos-15
+    outputs:
+      signing: ${{ steps.package.outputs.signing }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm run build:desktop
+      - name: Sign the app and package the disk image
+        id: package
+        run: bash apps/desktop/package-mac.sh
+        env:
+          CSC_LINK: ${{ secrets.CSC_LINK }}
+          CSC_KEY_PASSWORD: ${{ secrets.CSC_KEY_PASSWORD }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_APP_SPECIFIC_PASSWORD: ${{ secrets.APPLE_APP_SPECIFIC_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: mac-dmg
+          path: desktop-release/RoastMyTokens-mac-universal.dmg
+          compression-level: 0
+          if-no-files-found: error
+
+  mac-install:
+    name: Install disk image on ${{ matrix.runner }}
+    needs: mac
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - runner: macos-15
-            target: --mac --arm64
-            file: desktop-release/*.zip
-          - runner: macos-15-intel
-            target: --mac --x64
-            file: desktop-release/*.zip
-          - runner: windows-latest
-            target: --win --x64
-            file: desktop-release/*.exe
+        runner: [macos-15, macos-15-intel]
     runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+        env:
+          ELECTRON_SKIP_BINARY_DOWNLOAD: '1'
+      - uses: actions/download-artifact@v4
+        with:
+          name: mac-dmg
+          path: downloads
+      - name: Install and open the shipped app
+        env:
+          MAC_SIGNING: ${{ needs.mac.outputs.signing }}
+        run: bash tests/macos-install.sh downloads/RoastMyTokens-mac-universal.dmg "$MAC_SIGNING"
+
+  windows:
+    name: Build Windows installer
+    runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -35,28 +78,55 @@ jobs:
       - run: npm run typecheck
       - run: npm test
       - run: npm run build:desktop
-      - run: npx electron-builder ${{ matrix.target }} --publish never
-        env:
-          CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+      - run: npx electron-builder --win --x64 --publish never
       - run: node --test tests/desktop.smoke.ts
       - uses: actions/upload-artifact@v4
         with:
-          name: desktop-${{ matrix.runner }}
-          path: ${{ matrix.file }}
+          name: windows-installer
+          path: desktop-release/*.exe
+          compression-level: 0
           if-no-files-found: error
 
   publish:
     if: github.ref_type == 'tag'
-    needs: package
+    needs: [mac, mac-install, windows]
     runs-on: ubuntu-latest
     permissions:
       contents: write
     steps:
       - uses: actions/download-artifact@v4
         with:
-          pattern: desktop-*
-          merge-multiple: true
+          name: mac-dmg
           path: downloads
-      - run: gh release create "$GITHUB_REF_NAME" downloads/* --repo "$GITHUB_REPOSITORY" --verify-tag --generate-notes --title "RoastMyTokens $GITHUB_REF_NAME"
+      - uses: actions/download-artifact@v4
+        with:
+          name: windows-installer
+          path: downloads
+      - name: Publish the tested installers
+        working-directory: downloads
         env:
           GH_TOKEN: ${{ github.token }}
+          MAC_SIGNING: ${{ needs.mac.outputs.signing }}
+        run: |
+          sha256sum *.dmg *.exe > SHA256SUMS.txt
+          cat > "$RUNNER_TEMP/desktop-notes.md" <<'NOTES'
+          **Mac (Apple silicon and Intel, macOS 13 or later)**
+
+          Download **RoastMyTokens-mac-universal.dmg**, open it, drag **RoastMyTokens** onto **Applications**, eject the disk image, then open the app from Applications. If you have the Mac ZIP from v0.3.0, use the new DMG.
+          NOTES
+          case "$MAC_SIGNING" in
+            notarized) echo 'Apple has notarized this disk image and the app inside it.' >> "$RUNNER_TEMP/desktop-notes.md" ;;
+            adhoc) echo 'This build has an ad-hoc integrity signature. Apple has not notarized it. If macOS says it cannot verify the developer and you trust this release, use **System Settings → Privacy & Security → Open Anyway** after the first launch attempt. If the warning says the app is damaged, stop and check the download. [Apple’s first-open guide](https://support.apple.com/en-us/102445)' >> "$RUNNER_TEMP/desktop-notes.md" ;;
+            *) exit 1 ;;
+          esac
+          cat >> "$RUNNER_TEMP/desktop-notes.md" <<'NOTES'
+
+          **Windows**
+
+          Run the x64 installer and open RoastMyTokens from the Start menu.
+
+          **Verify the download**
+
+          SHA256SUMS.txt lists the hashes of both installers. The same Mac disk image was mounted, copied and launched on Apple silicon and Intel before publication.
+          NOTES
+          gh release create "$GITHUB_REF_NAME" *.dmg *.exe SHA256SUMS.txt --repo "$GITHUB_REPOSITORY" --verify-tag --notes-file "$RUNNER_TEMP/desktop-notes.md" --title "RoastMyTokens $GITHUB_REF_NAME"

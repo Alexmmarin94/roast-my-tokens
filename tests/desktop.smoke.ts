@@ -6,18 +6,23 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { _electron } from 'playwright';
 
-test('installed app opens its own local dashboard with demo mode absent', { timeout: 45_000 }, async () => {
+function appExecutable() {
   const output = resolve('desktop-release');
-  const bundles = readdirSync(output);
-  const macDir = process.arch === 'arm64' ? 'mac-arm64' : 'mac';
-  const platformBinary = process.platform === 'darwin'
-    ? join(macDir, 'RoastMyTokens.app', 'Contents', 'MacOS', 'RoastMyTokens')
-    : process.platform === 'win32' ? join('win-unpacked', 'RoastMyTokens.exe')
-      : join(bundles.find(dir => dir.startsWith('linux') && dir.endsWith('unpacked')) ?? 'linux-unpacked', 'roast-my-tokens');
+  if (process.platform === 'darwin') {
+    const installedApp = process.env.ROAST_TEST_MAC_APP;
+    assert.ok(installedApp, 'Pass the app copied from the mounted release DMG.');
+    return join(installedApp, 'Contents', 'MacOS', 'RoastMyTokens');
+  }
+  if (process.platform === 'win32') return join(output, 'win-unpacked', 'RoastMyTokens.exe');
+  const linuxDir = readdirSync(output).find(dir => dir.startsWith('linux') && dir.endsWith('unpacked'));
+  return join(output, linuxDir ?? 'linux-unpacked', 'roast-my-tokens');
+}
+
+test('installed app opens its own local dashboard with demo mode absent', { timeout: 60_000 }, async () => {
   const profile = await mkdtemp(join(tmpdir(), 'roast-desktop-'));
   try {
     const desktop = await _electron.launch({
-      executablePath: join(output, platformBinary),
+      executablePath: appExecutable(),
       args: process.platform === 'linux' ? ['--ozone-platform=headless', '--no-sandbox'] : [],
       env: { ...process.env, ROAST_DATA_DIR: profile },
     });

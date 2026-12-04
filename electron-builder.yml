@@ -10,9 +10,16 @@ files:
 artifactName: RoastMyTokens-${version}-${os}-${arch}.${ext}
 mac:
   category: public.app-category.developer-tools
-  target: zip
-  identity: null
+  target: dmg
+  type: distribution
+  identity: "-"
+  hardenedRuntime: true
+  strictVerify: true
   icon: apps/web/public/icon-512.png
+dmg:
+  artifactName: RoastMyTokens-mac-${arch}.dmg
+  title: RoastMyTokens
+  writeUpdateInfo: false
 win:
   target: nsis
   icon: apps/web/public/icon-512.png

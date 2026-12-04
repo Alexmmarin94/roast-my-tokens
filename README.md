@@ -29,12 +29,17 @@ RoastMyTokens has no app telemetry. Normal collection extracts metadata and disc
 
 ## Install the desktop app
 
-Download the package for your computer from [GitHub Releases](https://github.com/Alexmmarin94/roast-my-tokens/releases).
+**Mac (Apple silicon and Intel, macOS 13 or later)** — [Download the Mac disk image](https://github.com/Alexmmarin94/roast-my-tokens/releases/latest/download/RoastMyTokens-mac-universal.dmg).
 
-- **Mac** — Choose the ZIP for Apple silicon (`arm64`) or Intel (`x64`). Unzip it and drag **RoastMyTokens.app** into **Applications**.
-- **Windows** — Run the x64 installer and launch **RoastMyTokens** from the Start menu.
+1. Open **RoastMyTokens-mac-universal.dmg**.
+2. Drag **RoastMyTokens** onto **Applications** in the window. Eject the disk image.
+3. Open **Applications → RoastMyTokens**.
 
-The desktop package includes its own runtime and opens in a dedicated window. These builds are unsigned. The Codex CLI is needed only for live provider quota and verified model availability. Session files and manual readings work without the CLI.
+The [release notes](https://github.com/Alexmmarin94/roast-my-tokens/releases/latest) state whether Apple has notarized the download. For an ad-hoc build, macOS may say it cannot verify the developer. If you trust this release, choose **Done**, then **System Settings → Privacy & Security → Open Anyway** and confirm. If you see **“damaged”**, stop and check the download. [Mac installation help](docs/MACOS.md)
+
+**Windows** — Download the x64 installer and open RoastMyTokens from the Start menu. The Windows installer is unsigned. [GitHub Releases](https://github.com/Alexmmarin94/roast-my-tokens/releases/latest)
+
+Both desktop packages include their own runtime. The Codex CLI is needed only for live provider quota and verified model availability. Session files and manual readings work without the CLI.
 
 ## Run from the terminal
 
