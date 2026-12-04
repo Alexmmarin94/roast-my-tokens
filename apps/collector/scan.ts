@@ -1,3 +1,4 @@
+import { conversationTitles } from './titles.ts';
 import { createReadStream } from 'node:fs';
 import { lstat, opendir } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -17,8 +18,8 @@ async function* rolloutFiles(dir: string): AsyncGenerator<string> {
   }
 }
 
-async function parseFile(path: string, inspectTasks = false) {
-  const parser = createRolloutParser(inspectTasks);
+async function parseFile(path: string, inspectTasks = false, readNames = false) {
+  const parser = createRolloutParser(inspectTasks, readNames);
   const file = createReadStream(path);
   const zipped = path.endsWith('.zst');
   const stream = zipped ? file.pipe(createZstdDecompress()) : file;
@@ -33,7 +34,7 @@ export function createScanner(root: string) {
   const cache = new Map<string, { signature: string; rollout: Rollout }>();
   const persisted = new Map<string, Rollout>();
   let selectedPaths = new Map<string, string>();
-  async function scan() {
+  async function scan(inspectTasks = false) {
     const paths = new Set<string>();
     for (const dir of ['sessions', 'archived_sessions']) {
       for await (const path of rolloutFiles(join(root, dir))) paths.add(path);
@@ -46,10 +47,10 @@ export function createScanner(root: string) {
       try {
         const stat = await lstat(path);
         if (!stat.isFile() || stat.isSymbolicLink()) continue;
-        const signature = [stat.ino, stat.size, stat.mtimeMs, stat.ctimeMs].join(':');
+        const signature = [inspectTasks, stat.ino, stat.size, stat.mtimeMs, stat.ctimeMs].join(':');
         let entry = cache.get(path);
         if (entry?.signature !== signature) {
-          const rollout = await parseFile(path);
+          const rollout = await parseFile(path, inspectTasks, inspectTasks);
           entry = { signature, rollout };
           cache.set(path, entry);
         }
@@ -68,7 +69,10 @@ export function createScanner(root: string) {
       return file && rollout.thread ? [[rollout.thread, file] as const] : [];
     }));
     const changed = chosen.filter(rollout => persisted.get(rollout.thread!) !== rollout);
-    return { rollouts: changed, files: paths.size, gaps: errors + parsed.reduce((sum, item) => sum + item.gaps, 0),
+    const titles = inspectTasks ? await conversationTitles(root, new Set(selectedPaths.keys())) : new Map<string, string>();
+    for (const rollout of chosen) if (rollout.preview && !titles.has(rollout.thread!)) titles.set(rollout.thread!, rollout.preview);
+    return { insights: { titles: Object.fromEntries(titles), tasks: chosen.flatMap(item => item.tasks) },
+      quotas: changed.flatMap(item => item.quotas), rollouts: changed, files: paths.size, gaps: errors + parsed.reduce((sum, item) => sum + item.gaps, 0),
       commit() { for (const rollout of changed) persisted.set(rollout.thread!, rollout); } };
   };
 

@@ -1,16 +1,19 @@
 import { useState } from 'react';
 import { ArrowRight, ChevronDown, CircleHelp, Flame, Sparkles } from 'lucide-react';
-import type { findRoasts } from '../../../packages/domain/roast.ts';
+import { Connection } from './Connection.tsx';
+import type { ConnectionProps } from './Connection.tsx';
+import type { findRoasts, findUsageTips } from '../../../packages/domain/roast.ts';
 import { clock, formatDate, integer } from './format.ts';
 
 type Props = {
+  usageTips: ReturnType<typeof findUsageTips>; automatic: boolean; connection?: ConnectionProps; scanning: boolean; hasEvents: boolean;
   demo: boolean; results: ReturnType<typeof findRoasts>; limit: number; hasRange: boolean;
   zone: string; threadLabel: (thread: string) => string; sessions: { id: string; label: string }[];
   collector: boolean; analyze: (threads: string[]) => Promise<number>; analyzeFiles: (files: File[]) => Promise<number>;
   clear: () => void; hasEvidence: boolean;
 };
 
-export function RoastResults({ demo, results, limit, hasRange, zone, threadLabel, sessions, collector, analyze, analyzeFiles, clear, hasEvidence }: Props) {
+export function RoastResults({ usageTips, automatic, connection, scanning, hasEvents, demo, results, limit, hasRange, zone, threadLabel, sessions, collector, analyze, analyzeFiles, clear, hasEvidence }: Props) {
   const [selected, setSelected] = useState<string[]>([]);
   const [message, setMessage] = useState('');
   const [busy, setBusy] = useState(false);
@@ -22,7 +25,9 @@ export function RoastResults({ demo, results, limit, hasRange, zone, threadLabel
   }
   return <>
     {demo && <p className="demo-note"><CircleHelp size={15}/> Sample sessions and simulated model availability.</p>}
-    {!demo && <details className="card task-consent">
+    {!demo && connection && !automatic && <section className="card task-consent"><Connection {...connection}/></section>}
+    {!demo && automatic && <p className="demo-note" role="status"><Sparkles size={15}/>{scanning ? 'Checking local conversations for tips…' : 'Tips update automatically from conversations on this device.'}</p>}
+    {!demo && !automatic && <details className="card task-consent">
       <summary>Analyze task prompts <ChevronDown size={14}/></summary>
       <p>Choose Codex sessions to review. Only task categories and session and turn IDs stay in memory until you clear them or reload. Prompts stay on this device.</p>
       {collector && sessions.length > 0 && <fieldset className="task-sessions" disabled={busy}>
@@ -44,8 +49,8 @@ export function RoastResults({ demo, results, limit, hasRange, zone, threadLabel
       </div>
       {(message || busy) && <p role="status">{busy ? 'Reading selected sessions…' : message}</p>}
     </details>}
-    {results.length > 0 ? <>
-      <p className="roast-result-count">{results.length}{results.length < limit ? ` of ${limit}` : ''} tips for this period</p>
+    {results.length + usageTips.length > 0 ? <>
+      <p className="roast-result-count">{results.length + usageTips.length}{results.length + usageTips.length < limit ? ` of ${limit}` : ''} tips for this period</p>
       {results.map(finding => <article className="card finding" key={finding.id}>
         <div className="eyebrow"><Sparkles size={14}/> {finding.topic} · {finding.tasks} {finding.tasks === 1 ? 'task' : 'tasks'}</div>
         <h2>{finding.punchline}</h2>
@@ -60,11 +65,17 @@ export function RoastResults({ demo, results, limit, hasRange, zone, threadLabel
           <ul>{finding.sources.map(source => <li key={source.id}><a href={source.url} target="_blank" rel="noreferrer">{source.scope}</a></li>)}</ul>
         </details>
       </article>)}
+      {usageTips.map(tip => <article className="card finding" key={tip.id}>
+        <div className="eyebrow"><Sparkles size={14}/> {tip.topic} · Usage pattern</div>
+        <h2>{tip.punchline}</h2><p><strong>{threadLabel(tip.thread)}</strong> recorded {tip.observation}</p>
+        <div className="finding-tip"><strong>Try this next time</strong><p>{tip.advice}</p></div>
+        <details><summary>How we got this tip <ChevronDown size={13}/></summary><p>We compared recorded token counts within the selected period. The example includes activity on {formatDate(tip.at, zone, { month: 'short', day: 'numeric' })}. This is a workflow experiment. Savings and quality are untested. Rule {tip.id} v{tip.version} · Catalog {tip.catalogVersion}.</p>
+          <ul>{tip.sources.map(source => <li key={source.id}><a href={source.url} target="_blank" rel="noreferrer">{source.scope}</a></li>)}</ul></details>
+      </article>)}
     </> : <div className="card empty-roast"><Flame size={25}/>
-      <h2>{hasRange ? 'No task-level tips for this period' : 'Cycle start is unknown'}</h2>
+      <h2>{!hasRange ? 'Cycle start is unknown' : scanning ? 'Reading your conversations…' : !hasEvents ? 'No recorded activity in this period' : 'No supported tip for these records'}</h2>
       <p>{!hasRange ? 'Choose another time range or add a reading with a known cycle start.'
-        : hasEvidence ? 'We need a clearly identified task and a matching turn with recorded high effort. Try more sessions or a different period.'
-          : 'Select sessions to see whether their prompts and recorded effort support a suggestion.'}</p>
+        : scanning ? 'Tips appear as soon as the local scan completes.' : !hasEvents ? 'Choose a period with activity, or check your Codex folder in Settings.' : 'The available records did not support a recommendation under the current catalog.'}</p>
     </div>}
   </>;
 }

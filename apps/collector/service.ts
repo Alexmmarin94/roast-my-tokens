@@ -6,9 +6,11 @@ import { stat } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { extname, resolve, sep } from 'node:path';
 import { catalog } from '../../packages/policies/catalog.ts';
-import { collectAccount, withCodex } from '../../packages/adapters/app-server.ts';
+import { CodexError, collectAccount, startCodexLogin, withCodex } from '../../packages/adapters/app-server.ts';
 import type { Availability, Quota } from '../../packages/domain/data.ts';
 import { DAY } from '../../packages/domain/analytics.ts';
+import { codexExecutable } from './codex.ts';
+import type { AccountState } from '../../packages/adapters/app-server.ts';
 import { createScanner } from './scan.ts';
 import { openStorage } from './storage.ts';
 
@@ -29,12 +31,13 @@ async function requestedThreads(request: IncomingMessage): Promise<string[] | nu
   } catch { return null; }
 }
 
-export function startCollector({ port, dist, dataDir, sessionsHome, codexBin }: {
-  port: number; dist: string; dataDir: string; sessionsHome?: string; codexBin?: string;
+export function startCollector({ port, dist, dataDir, sessionsHome, codexBin, bundledCodex, openLoginUrl, chooseSessionsHome }: {
+  port: number; dist: string; dataDir: string; sessionsHome?: string; codexBin?: string; bundledCodex?: string; openLoginUrl?: (url: string) => Promise<void>; chooseSessionsHome?: () => Promise<string | null>;
 }) {
   if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error('Invalid loopback port.');
   if (!existsSync(resolve(dist, 'index.html'))) throw new Error('Build the dashboard with npm run build before starting the collector.');
-  const codexDirectory = sessionsHome || process.env.CODEX_HOME || resolve(homedir(), '.codex');
+  let codexDirectory = sessionsHome || process.env.CODEX_HOME || resolve(homedir(), '.codex');
+  const executable = () => codexExecutable(codexBin, bundledCodex);
   let scan = createScanner(codexDirectory);
   const db = openStorage(dataDir);
   const saltPath = resolve(dataDir, 'account-salt');
@@ -48,9 +51,12 @@ export function startCollector({ port, dist, dataDir, sessionsHome, codexBin }: 
     '.html': 'text/html;charset=utf-8', '.js': 'text/javascript;charset=utf-8', '.css': 'text/css;charset=utf-8',
     '.svg': 'image/svg+xml', '.png': 'image/png', '.webmanifest': 'application/manifest+json', '.woff2': 'font/woff2',
   };
-  const status = { files: 0, gaps: 0, scanAt: null as number | null, account: null as string | null, accountAt: null as number | null,
-    accountError: false, models: [] as Availability[], modelsAt: null as number | null };
-  let scanRunning: Promise<void> | null = null;
+  const status = { canChooseFolder: Boolean(chooseSessionsHome), files: 0, gaps: 0, scanAt: null as number | null, account: null as string | null, accountAt: null as number | null,
+    accountState: 'idle' as AccountState, accountError: false, models: [] as Availability[], modelsAt: null as number | null };
+  let scanRunning: Promise<Awaited<ReturnType<typeof scan>>['insights']> | null = null;
+  let scanningDetails = false;
+  let signingIn: Awaited<ReturnType<typeof startCodexLogin>> | null = null;
+  let startingLogin: Promise<string> | null = null;
   let accountRunning: Promise<void> | null = null;
   let accountAttempt = 0;
   let retryAfter = 0;
@@ -58,23 +64,26 @@ export function startCollector({ port, dist, dataDir, sessionsHome, codexBin }: 
   const cutoff = () => Date.now() - catalog.app_defaults.metadata_retention_days * DAY;
   db.save([], [], cutoff());
 
-  function syncFiles() {
+  async function syncFiles(details: boolean): Promise<Awaited<ReturnType<typeof scan>>['insights']> {
+    if (scanRunning && details !== scanningDetails) { await scanRunning.catch(() => {}); return syncFiles(details); }
+    scanningDetails = details;
     scanRunning ??= (async () => {
-      const next = await scan();
-      db.save(next.rollouts, [], cutoff());
+      const next = await scan(details);
+      db.save(next.rollouts, next.quotas, cutoff());
       next.commit();
       Object.assign(status, { files: next.files, gaps: next.gaps, scanAt: Date.now() });
+      return next.insights;
     })().finally(() => { scanRunning = null; });
     return scanRunning;
   }
 
-  function syncAccount() {
+  function syncAccount(force = false) {
     if (accountRunning) return accountRunning;
-    if (Date.now() < retryAfter || Date.now() - accountAttempt < 90_000) return Promise.resolve();
+    if (startingLogin || signingIn || (!force && (Date.now() < retryAfter || Date.now() - accountAttempt < 90_000))) return Promise.resolve();
     accountAttempt = Date.now();
     accountRunning = (async () => {
       try {
-        const update = await withCodex(rpc => collectAccount(rpc, salt, accountAttempt), codexBin);
+        const update = await withCodex(rpc => collectAccount(rpc, salt, accountAttempt), executable());
         const quotas: Quota[] = update.quotas;
         db.save([], quotas, cutoff());
         if (update.account !== status.account || !update.modelsAvailable) {
@@ -85,15 +94,35 @@ export function startCollector({ port, dist, dataDir, sessionsHome, codexBin }: 
           status.models = update.models;
           status.modelsAt = accountAttempt;
         }
-        Object.assign(status, { account: update.account, accountAt: quotas.length ? accountAttempt : null, accountError: !quotas.length });
-        accountDelay = 90_000;
-      } catch {
-        Object.assign(status, { accountError: true, account: null, models: [], modelsAt: null });
+        Object.assign(status, { account: update.account, accountAt: quotas.length ? accountAttempt : null, accountState: quotas.length ? 'connected' : 'no_quota', accountError: !quotas.length });
+        accountDelay = 90_000; retryAfter = 0;
+      } catch (error) {
+        Object.assign(status, { accountState: error instanceof CodexError ? error.state : 'unavailable', accountError: true, account: null, models: [], modelsAt: null });
         retryAfter = Date.now() + accountDelay;
         accountDelay = Math.min(accountDelay * 2, 15 * 60_000);
       }
     })().finally(() => { accountRunning = null; });
     return accountRunning;
+  }
+
+  function beginLogin() {
+    if (signingIn) return Promise.resolve(signingIn.url);
+    if (startingLogin) return startingLogin;
+    if (status.accountState !== 'signed_out' && status.accountState !== 'login_failed') throw new Error('Check the current account before signing in.');
+    status.accountState = 'signing_in';
+    startingLogin = (async () => {
+      const login = await startCodexLogin(executable());
+      signingIn = login;
+      void login.done.then(async success => {
+        if (signingIn !== login) return;
+        signingIn = null;
+        if (success) { await syncAccount(true); }
+        else status.accountState = 'login_failed';
+      });
+      if (openLoginUrl) await openLoginUrl(login.url).catch(() => undefined);
+      return login.url;
+    })().catch(error => { status.accountState = 'login_failed'; throw error; }).finally(() => { startingLogin = null; });
+    return startingLogin;
   }
 
   function json(response: ServerResponse, code: number, body: unknown) {
@@ -111,25 +140,42 @@ export function startCollector({ port, dist, dataDir, sessionsHome, codexBin }: 
       const origin = 'http://' + (request.headers.host ?? '');
       if (!origins.has(origin)) return json(response, 403, { error: 'Invalid host.' });
       if (request.headers.origin && request.headers.origin !== origin) return json(response, 403, { error: 'Invalid origin.' });
-      const path = new URL(request.url ?? '/', origin).pathname;
+      const url = new URL(request.url ?? '/', origin);
+      const path = url.pathname;
       if (path.startsWith('/api/')) {
         if (!authorized(request)) return json(response, 403, { error: 'A local dashboard session is required.' });
         if (path === '/api/data' && request.method === 'GET') return json(response, 200, { data: db.read(), status });
         if (request.method !== 'POST' || request.headers.origin !== origin) return json(response, 403, { error: 'A same-origin post is required.' });
-        if (path === '/api/scan') { await syncFiles(); return json(response, 200, { data: db.read(), status }); }
-        if (path === '/api/account') { await syncAccount(); return json(response, 200, { data: db.read(), status }); }
+        if (path === '/api/scan') {
+          const details = url.searchParams.get('insights') === '1';
+          const insights = await syncFiles(details);
+          return json(response, 200, { data: db.read(), status, ...(details ? { insights } : {}) });
+        }
+        if (path === '/api/account') { await syncAccount(url.searchParams.get('retry') === '1'); return json(response, 200, { data: db.read(), status }); }
+        if (path === '/api/login') return json(response, 200, { url: await beginLogin() });
+        if (path === '/api/login/cancel') { const login = signingIn; login?.cancel(); return json(response, 200, { ok: true }); }
+        if (path === '/api/folder' && chooseSessionsHome) {
+          const folder = await chooseSessionsHome();
+          if (folder && folder !== codexDirectory) {
+            if (scanRunning) await scanRunning;
+            codexDirectory = folder; scan = createScanner(folder);
+            Object.assign(status, { scanAt: null, files: 0, gaps: 0 });
+          }
+          return json(response, 200, { data: db.read(), status });
+        }
         if (path === '/api/analyze') {
           const threads = await requestedThreads(request);
           if (!threads) return json(response, 400, { error: 'Select up to 20 known sessions.' });
           return json(response, 200, await scan.analyze(threads));
         }
         if (path === '/api/clear') {
-          if (scanRunning || accountRunning) return json(response, 409, { error: 'Collection is still running.' });
+          if (scanRunning || accountRunning || startingLogin) return json(response, 409, { error: 'Collection is still running.' });
+          const login = signingIn; signingIn = null; login?.cancel();
           scan = createScanner(codexDirectory);
           accountAttempt = 0;
           retryAfter = 0;
           accountDelay = 90_000;
-          Object.assign(status, { files: 0, gaps: 0, scanAt: null, account: null, accountAt: null, accountError: false, models: [], modelsAt: null });
+          Object.assign(status, { files: 0, gaps: 0, scanAt: null, account: null, accountAt: null, accountState: 'idle', accountError: false, models: [], modelsAt: null });
           return json(response, 200, { data: db.clear(), status });
         }
         return json(response, 404, { error: 'Unknown route.' });

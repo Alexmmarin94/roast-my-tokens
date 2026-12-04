@@ -98,7 +98,7 @@ test('account adapter handles multi-bucket quota without duplicating the legacy 
   }, 'synthetic-salt', when);
   assert.deepEqual(partial.quotas, []);
   assert.equal(partial.modelsAvailable, true);
-  await assert.rejects(collectAccount(async () => ({ account: { type: 'apiKey' } }), 'synthetic-salt'), /sign-in was not detected/);
+  await assert.rejects(collectAccount(async () => ({ account: { type: 'apiKey' } }), 'synthetic-salt'), /other_account/);
 });
 
 test('task classification is opt-in and links only to observed usage in the same turn', () => {

@@ -63,3 +63,49 @@ export function findRoasts(bundle: Catalog, events: UsageEvent[], tasks: TaskEvi
     };
   });
 }
+
+export function findUsageTips(bundle: Catalog, events: UsageEvent[], now: number, slots: number, allowBaseline = true) {
+  const date = new Date(now).toISOString().slice(0, 10);
+  const active = (row: Catalog['recommendation_rules'][number] | Catalog['roast_templates'][number]) =>
+    row.status === 'active' && row.effective_from && row.effective_from <= date && (!row.effective_to || date < row.effective_to);
+  const threads = new Map<string, UsageEvent[]>();
+  for (const event of events) {
+    if (event.origin !== 'codex' || !totalTokens(event)) continue;
+    const group = threads.get(event.thread) ?? [];
+    group.push(event); threads.set(event.thread, group);
+  }
+  const tips = [];
+  for (const rule of bundle.recommendation_rules.filter(rule => rule.pattern && active(rule))) {
+    const template = bundle.roast_templates.find(row => row.id === rule.roast_template_id && active(row));
+    if (!template || !rule.minimum_tokens || !rule.minimum_records) continue;
+    const groups = [...threads.values()].map(rows => {
+      const metric = (row: UsageEvent) => {
+        switch (rule.pattern) {
+          case 'repeated_input': return row.tokens.input;
+          case 'visible_output': return row.tokens.reasoning == null ? 0 : row.tokens.output - row.tokens.reasoning;
+          case 'reasoning': return row.tokens.reasoning ?? 0;
+          default: return totalTokens(row);
+        }
+      };
+      const example = rows.reduce((a, b) => metric(b) > metric(a) ? b : a);
+      const count = ['visible_output', 'reasoning'].includes(rule.pattern!) ? metric(example) : rows.reduce((n, row) => n + metric(row), 0);
+      return { rows, count, example };
+    }).filter(group => group.count >= rule.minimum_tokens! && group.rows.length >= rule.minimum_records!)
+      .sort((a, b) => b.count - a.count || b.example.at - a.example.at);
+    const group = groups[0];
+    if (!group || (rule.pattern === 'baseline' && (tips.length || !slots || !allowBaseline))) continue;
+    const { rows, count, example } = group;
+    const quantity = new Intl.NumberFormat('en').format(count);
+    let observation: string;
+    switch (rule.pattern) {
+      case 'repeated_input': observation = `${quantity} input tokens across ${rows.length} usage records. Repeated and cached context can contribute to that total.`; break;
+      case 'visible_output': observation = `${quantity} output tokens outside the reasoning count in one response record.`; break;
+      case 'reasoning': observation = `${quantity} reasoning tokens in one response record.`; break;
+      default: observation = `${quantity} observed tokens across ${rows.length} usage ${rows.length === 1 ? 'record' : 'records'}, the highest conversation total for this period.`;
+    }
+    tips.push({ id: rule.id, version: rule.version, catalogVersion: bundle.bundle_version, topic: template.task_label,
+      thread: example.thread, at: example.at, count, observation, punchline: template.punchline,
+      advice: template.fallback_without_quality_evaluation, sources: bundle.sources.filter(source => rule.source_ids.includes(source.id)) });
+  }
+  return tips.sort((a, b) => b.count - a.count).slice(0, Math.max(0, slots));
+}

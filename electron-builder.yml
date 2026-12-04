@@ -2,6 +2,7 @@ appId: com.roastmytokens.app
 productName: RoastMyTokens
 asar: true
 npmRebuild: false
+beforePack: apps/desktop/bundle-codex.mjs
 directories:
   output: desktop-release
 files:
@@ -9,6 +10,9 @@ files:
   - desktop-build/main.mjs
 artifactName: RoastMyTokens-${version}-${os}-${arch}.${ext}
 mac:
+  extraResources:
+    - from: desktop-build/codex/darwin-${arch}
+      to: codex
   category: public.app-category.developer-tools
   target: dmg
   type: distribution
@@ -21,6 +25,9 @@ dmg:
   title: RoastMyTokens
   writeUpdateInfo: false
 win:
+  extraResources:
+    - from: desktop-build/codex/win32-${arch}
+      to: codex
   target: nsis
   icon: apps/web/public/icon-512.png
 nsis:

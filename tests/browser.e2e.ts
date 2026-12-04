@@ -29,6 +29,7 @@ test('production dashboard works across viewports with local and offline data', 
   const at = Date.now() - 10_000;
   const file = join(sessions, 'rollout-first.jsonl');
   await writeFile(file, taskRolloutFixture(at, 'synthetic-alpha').text());
+  await writeFile(join(directory, 'session_index.jsonl'), JSON.stringify({ id: 'synthetic-alpha', thread_name: 'Translate the launch invitation' }) + '\n');
   await writeFile(join(sessions, 'rollout-second.jsonl'), rolloutFixtures(at - 500, 'synthetic-beta').text());
   await writeFile(join(sessions, 'rollout-third.jsonl'), rolloutFixtures(at - 800, 'synthetic-gamma').text());
   const port = await localPort();
@@ -75,7 +76,7 @@ test('production dashboard works across viewports with local and offline data', 
       await page.getByText('No usage recorded in this period.').waitFor();
       await roastButton.click();
       await page.getByRole('heading', { name: 'Roast me.' }).waitFor();
-      await page.getByText('No task-level tips for this period').waitFor();
+      await page.getByText('No recorded activity in this period').waitFor();
       assert.equal(await page.getByRole('combobox', { name: 'Data source' }).count(), 0);
       await page.getByRole('button', { name: 'Back to dashboard' }).click();
 
@@ -92,23 +93,22 @@ test('production dashboard works across viewports with local and offline data', 
       await page.reload();
       await page.getByLabel('32% used').waitFor();
       await page.getByRole('button', { name: 'Settings', exact: true }).click();
-      await settings.getByLabel('Read sessions from the configured Codex folder').check();
-      await settings.getByLabel('Read quota and available models from Codex').check();
+      await settings.getByRole('button', { name: 'Connect Codex' }).click();
       await settings.getByText(/Quota checked at/).waitFor();
       await settings.getByText(/Sessions checked at/).waitFor();
       await settings.getByRole('button', { name: 'Close settings' }).click();
       await page.getByRole('combobox', { name: 'Quota account' }).selectOption({ label: await page.getByRole('combobox', { name: 'Quota account' })
         .locator('option').filter({ hasText: 'Codex account' }).innerText() });
       await page.getByLabel('58% used').waitFor();
-      assert.ok((await page.locator('.ranking-list').innerText()).includes('GPT-6.2 Astra'));
+      await page.getByRole('button', { name: 'By conversation' }).click();
+      await page.getByRole('button', { name: 'Hide conversation titles' }).click();
+      await page.getByRole('button', { name: /Translate the launch invitation/ }).waitFor();
       if (Date.now() >= Date.parse('2026-12-04T00:00:00Z')) {
         await page.getByRole('button', { name: 'Roast my usage' }).click();
-        await page.getByText('Analyze task prompts', { exact: true }).click();
-        await page.getByRole('checkbox', { name: /Session -ALPHA/ }).check();
-        await page.getByRole('button', { name: 'Analyze selected sessions' }).click();
+        assert.equal(await page.getByRole('button', { name: 'Analyze selected sessions' }).count(), 0);
         await page.getByRole('heading', { name: 'You assembled a scientific committee for a quick translation.' }).waitFor();
-        await page.getByText('How we got this tip', { exact: true }).click();
-        await page.getByText('Savings and quality are untested.', { exact: false }).waitFor();
+        await page.getByText('How we got this tip', { exact: true }).first().click();
+        await page.getByText('Savings and quality are untested.', { exact: false }).first().waitFor();
         await page.getByRole('button', { name: 'Back to dashboard' }).click();
       }
       await page.evaluate(async () => { await navigator.serviceWorker.ready; });

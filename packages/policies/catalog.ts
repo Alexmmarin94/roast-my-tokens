@@ -40,6 +40,8 @@ const rule = record.extend({
   quantitative_comparison_requires: z.array(id), roast_template_id: id,
   minimum_sessions: z.number().int().positive().optional(), minimum_token_share: z.number().min(0).max(1).optional(),
   high_efforts: z.array(id).min(1).optional(), alternative_efforts: z.array(id).min(1).optional(),
+  pattern: z.enum(['repeated_input', 'visible_output', 'reasoning', 'baseline']).optional(),
+  minimum_records: z.number().int().positive().optional(), minimum_tokens: z.number().int().positive().optional(),
   lighter_models: z.record(id, z.array(id).min(1)).optional(),
 });
 const template = record.extend({
@@ -112,7 +114,10 @@ export function validateCatalog(input: unknown): Catalog {
     const historicalRule = candidate.id === 'R07' && candidate.alternative_strategy === 'same_model_lower_effort_for_low_risk_tasks'
       && candidate.minimum_sessions && candidate.minimum_token_share != null
       && candidate.required_evidence.slice().sort().join() === 'minimum_sessions,minimum_token_share,recorded_high_effort,same_model_lower_effort_available';
-    if (!lowerEffort || (!taskRule && !historicalRule)) throw new Error('Unsupported active rule or evidence requirements.');
+    const usageRule = candidate.pattern && candidate.minimum_records && candidate.minimum_tokens
+      && candidate.alternative_strategy === 'suggest_workflow_experiment'
+      && candidate.required_evidence.join() === 'observed_token_components';
+    if (!usageRule && (!lowerEffort || (!taskRule && !historicalRule))) throw new Error('Unsupported active rule or evidence requirements.');
   }
 
   const datedRates: { scope: string; from: string; to: string }[] = [];

@@ -126,5 +126,65 @@
     "task_label": "Field extraction",
     "punchline": "You launched a search party for information already sitting in the note.",
     "fallback_without_quality_evaluation": "Try {available_alternative}. Name the exact fields and ask for an empty value when a field is missing. For repeat jobs, a local parser or search may be enough."
+  },
+  {
+    "id": "repeated_input",
+    "version": "1.0.0",
+    "status": "active",
+    "source_ids": [
+      "S8"
+    ],
+    "verified_at": "2026-12-05",
+    "effective_from": "2026-12-04",
+    "effective_to": null,
+    "scope": "Local workflow experiment based on observed token components.",
+    "task_label": "Context carryover",
+    "punchline": "Your conversation has started packing for the conversation.",
+    "fallback_without_quality_evaluation": "For the next phase of this conversation, write a handoff with the current decision, the relevant files, and one next step. Try it in a fresh thread and compare input use on a similar turn."
+  },
+  {
+    "id": "visible_output",
+    "version": "1.0.0",
+    "status": "active",
+    "source_ids": [
+      "S8"
+    ],
+    "verified_at": "2026-12-05",
+    "effective_from": "2026-12-04",
+    "effective_to": null,
+    "scope": "Local workflow experiment based on observed token components.",
+    "task_label": "Answer length",
+    "punchline": "Your answer could use a table of contents.",
+    "fallback_without_quality_evaluation": "When you only need a decision, ask for the verdict, one reason, and any blocker. Request the full walkthrough separately when you need it."
+  },
+  {
+    "id": "reasoning",
+    "version": "1.0.0",
+    "status": "active",
+    "source_ids": [
+      "S8"
+    ],
+    "verified_at": "2026-12-05",
+    "effective_from": "2026-12-04",
+    "effective_to": null,
+    "scope": "Local workflow experiment based on observed token components.",
+    "task_label": "Reasoning budget",
+    "punchline": "The thinking cap has filed for overtime.",
+    "fallback_without_quality_evaluation": "Split planning from execution. Keep the careful pass for the hard decision. For a mechanical follow-up, try a lower effort setting if your picker offers it and run the same acceptance check."
+  },
+  {
+    "id": "baseline",
+    "version": "1.0.0",
+    "status": "active",
+    "source_ids": [
+      "S8"
+    ],
+    "verified_at": "2026-12-05",
+    "effective_from": "2026-12-04",
+    "effective_to": null,
+    "scope": "Local workflow experiment based on observed token components.",
+    "task_label": "Conversation benchmark",
+    "punchline": "First place in your token budget. The trophy is more tokens.",
+    "fallback_without_quality_evaluation": "Use this conversation as a benchmark. On the next comparable request, name the deliverable and one acceptance check up front. Compare the next turn’s input and output with this record before changing models."
   }
 ]

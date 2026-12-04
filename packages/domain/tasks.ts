@@ -18,19 +18,20 @@ const fieldExtraction = /^extract (?:only )?(?:the )?(?:titles|headings|dates|ta
 const unsafeContext = /\b(?:medical|clinical|patient|prescription|diagnos\w*|dosage|legal|lawsuit|contractual|tax|investment|securit\w*|credential\w*|password\w*|api keys?|production|urgent|accessibility|embedded commands?|execute|run commands?|validate against|also|and then|do not change the meaning)\b/i;
 
 export function detectTask(text: string): TaskKind | null {
-  const clean = text.trim().replace(/^please\s+/i, '');
-  if (clean.length > 800 || unsafeContext.test(clean) || /https?:\/\/|<local_file>|<environment_context>|^\/\w/i.test(clean)) return null;
-  if (labelChange.test(clean)) return 'label_change';
-  if (literalTranslation.test(clean)) return 'short_translation';
-  const colon = clean.indexOf(':');
-  if (colon < 0) return null;
-  const instruction = clean.slice(0, colon).trim();
-  const suppliedInput = clean.slice(colon + 1).trim();
+  const clean = text.trim().replace(/^[¿¡]/, '').replace(/^(?:(?:could|can|would) you (?:please )?|please |(?:podrías|puedes|podrías por favor|por favor)[, ]+)/i, '').replace(/[?？]$/, '').trim();
+  if (clean.length > 800 || unsafeContext.test(clean) || /\b(?:médic\w*|paciente|diagnóstico|contrato|contraseña|credenciales|urgente|producción|también|luego|jurídic\w*)\b/i.test(clean)
+    || /https?:\/\/|<local_file>|<environment_context>|^\/\w/i.test(clean)) return null;
+  if (labelChange.test(clean) || /^(?:cambia|cambiar|renombra) (?:el (?:título|texto del botón)|la etiqueta) de ["“«][^"”»\n]{1,120}["”»] a ["“«][^"”»\n]{1,120}["”»][.!]?$/i.test(clean)) return 'label_change';
+  if (literalTranslation.test(clean) || /^(?:traduce|traducir|tradu[cç]e?me|translate) ["“«][^"”»\n]{1,120}["”»] (?:al?|to|into) [\p{L} -]{2,28}[.!]?$/iu.test(clean)) return 'short_translation';
+  const split = /[:\n]/.exec(clean);
+  if (!split) return null;
+  const instruction = clean.slice(0, split.index).trim();
+  const suppliedInput = clean.slice(split.index + 1).trim();
   if (suppliedInput.length < 3 || !/[\p{L}\d]/u.test(suppliedInput)) return null;
-  if (inlineTranslation.test(instruction) && suppliedInput.length <= 240) return 'short_translation';
-  if (copyEdit.test(instruction) && suppliedInput.length <= 400) return 'copy_edit';
-  if (formatConversion.test(instruction) && /[,;|\n{}\[\]]/.test(suppliedInput)) return 'format_conversion';
-  if (shortSummary.test(instruction) && suppliedInput.length >= 35) return 'short_summary';
-  if (fieldExtraction.test(instruction) && suppliedInput.length >= 12) return 'field_extraction';
+  if ((inlineTranslation.test(instruction) || /^(?:traduce|traducir|tradúceme)(?: (?:esto|esta frase|este texto|lo siguiente))? (?:al?|en) [\p{L} -]{2,25}$/iu.test(instruction)) && suppliedInput.length <= 240) return 'short_translation';
+  if ((copyEdit.test(instruction) || /^(?:corrige|corregir|revisa) (?:solo )?(?:la (?:ortografía|puntuación|gramática)|las erratas)(?: de (?:esta frase|este texto))?$/i.test(instruction)) && suppliedInput.length <= 400) return 'copy_edit';
+  if ((formatConversion.test(instruction) || /^(?:convierte|convertir|pasa) (?:este |esta )?(?:csv|json|lista|tabla) a (?:csv|json|markdown|una tabla)$/i.test(instruction)) && /[,;|\n{}\[\]]/.test(suppliedInput)) return 'format_conversion';
+  if ((shortSummary.test(instruction) || /^(?:resume|resumir) (?:esto|este texto|esta nota|el siguiente texto) en (?:una frase|[1-3] (?:puntos|viñetas))$/i.test(instruction)) && suppliedInput.length >= 35) return 'short_summary';
+  if ((fieldExtraction.test(instruction) || /^(?:extrae|extraer|saca) (?:solo )?(?:las fechas|los títulos|las etiquetas) de (?:este texto|esta lista|esta nota)$/i.test(instruction)) && suppliedInput.length >= 12) return 'field_extraction';
   return null;
 }

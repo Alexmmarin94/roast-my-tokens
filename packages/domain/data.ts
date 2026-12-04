@@ -16,10 +16,11 @@ export const usageSchema = z.object({
 });
 export const quotaSchema = z.object({
   id: identifier, at: unix, account: identifier, window: identifier, name: z.string().max(120),
-  used: z.number().min(0).max(100), duration: z.number().int().positive().max(60 * 24 * 366).nullable(),
+  used: z.number().nonnegative(), duration: z.number().int().positive().max(60 * 24 * 366).nullable(),
   reset: unix.nullable(), start: unix.nullable(), semantics: z.enum(['fixed', 'unknown', 'sliding']),
-  provenance: z.enum(['provider_reported', 'user_entered', 'synthetic']),
-});
+  provenance: z.enum(['provider_reported', 'user_entered', 'synthetic']), source: z.literal('session_log').optional(),
+}).refine(row => (row.provenance === 'provider_reported' || row.used <= 100)
+  && (!row.source || (row.provenance === 'provider_reported' && row.account === 'session:unattributed')));
 export const availabilitySchema = z.object({
   id: identifier, name: z.string().min(1).max(120), efforts: z.array(identifier).max(30),
 });

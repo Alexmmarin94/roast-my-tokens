@@ -6,9 +6,13 @@ import type { Period } from '../../../packages/domain/analytics.ts';
 import { emptyData, importMetadata, mergeData, totalTokens } from '../../../packages/domain/data.ts';
 import type { Availability, Dataset, Quota } from '../../../packages/domain/data.ts';
 import { parseRollout, selectRollouts } from '../../../packages/adapters/rollout.ts';
-import { findRoasts, roastLimit } from '../../../packages/domain/roast.ts';
+import { findRoasts, findUsageTips, roastLimit } from '../../../packages/domain/roast.ts';
 import { demoAvailability, demoData, demoTasks } from '../../../fixtures/synthetic/demo.ts';
 import { ActivityChart } from './Charts.tsx';
+import { Connection } from './Connection.tsx';
+import type { ConnectionProps } from './Connection.tsx';
+import type { AccountState } from '../../../packages/adapters/app-server.ts';
+import { logAccount } from '../../../packages/adapters/limits.ts';
 import { Settings } from './Settings.tsx';
 import { RoastResults } from './RoastResults.tsx';
 import { taskEvidence } from '../../../packages/domain/tasks.ts';
@@ -18,14 +22,21 @@ import { localData, readPreference, savedCollection, savePreference } from './st
 
 type View = '/' | '/compact' | '/roast';
 type Status = { files: number; gaps: number; scanAt: number | null; account: string | null; accountAt: number | null;
-  accountError: boolean; models: Availability[]; modelsAt: number | null };
-type Collection = { data: Dataset; status: Status };
+  accountState: AccountState; canChooseFolder: boolean; accountError: boolean; models: Availability[]; modelsAt: number | null };
+type Insights = { titles: Record<string, string>; tasks: TaskEvidence[] };
+const noInsights: Insights = { titles: {}, tasks: [] };
+type Collection = { data: Dataset; status: Status; insights?: Insights };
 const browserDemo = import.meta.env.MODE === 'browser-demo';
 const route = (): View => location.pathname === '/compact' ? '/compact' : location.pathname === '/roast' ? '/roast' : '/';
 const periodLabels: Record<Period, string> = { today: 'Day', week: 'Week', month: 'Month', cycle: 'Cycle' };
 
 async function collectorRequest(path: string, method = 'GET'): Promise<Collection> {
-  const response = await fetch('/api/' + path, { method, cache: 'no-store', credentials: 'same-origin' });
+  const options = { method, cache: 'no-store' as const, credentials: 'same-origin' as const };
+  let response = await fetch('/api/' + path, options);
+  if (response.status === 403 && method === 'GET') {
+    await fetch('/', { cache: 'no-store', credentials: 'same-origin' });
+    response = await fetch('/api/' + path, options);
+  }
   if (!response.ok || !response.headers.get('content-type')?.includes('application/json')) throw new Error('The local collector did not respond.');
   return await response.json() as Collection;
 }
@@ -49,7 +60,7 @@ function Ring({ quota }: { quota: Quota | undefined }) {
       <defs><linearGradient id="meter" x1="0" x2="1" y1="0" y2="1"><stop stopColor="#f8cb7c"/><stop offset="1" stopColor="#e9a048"/></linearGradient></defs>
       <circle cx="93" cy="93" r="78" fill="none" stroke="#33312b" strokeWidth="10"/>
       {quota && <circle cx="93" cy="93" r="78" fill="none" stroke="url(#meter)" strokeWidth="10" strokeLinecap="round" pathLength="100"
-        strokeDasharray={quota.used ? `${quota.used} 100` : '0 100'} opacity={quota.used > 0 ? 1 : 0} transform="rotate(-90 93 93)"/>}
+        strokeDasharray={quota.used ? `${Math.min(100, quota.used)} 100` : '0 100'} opacity={quota.used > 0 ? 1 : 0} transform="rotate(-90 93 93)"/>}
     </svg>
     <div><strong>{quota ? <>{decimal.format(quota.used)}<small>%</small></> : '—'}</strong><span>{quota ? 'used' : 'no reading'}</span></div>
   </div>;
@@ -65,6 +76,12 @@ export default function App() {
   }, [view]);
   const [period, setPeriod] = useState<Period>('week');
   const [roastPeriod, setRoastPeriod] = useState<Period>('week');
+  const [insights, setInsights] = useState<Insights>(noInsights);
+  const [importTitles, setImportTitles] = useState<Record<string, string>>({});
+  const [collectorState, setCollectorState] = useState<'checking' | 'offline' | 'ready'>('checking');
+  const [loginUrl, setLoginUrl] = useState<string | null>(null);
+  const [autoInsights, setAutoInsights] = useState(() => readPreference('autoInsights', false));
+  const insightsAllowed = useRef(autoInsights);
   const [taskRecords, setTaskRecords] = useState<TaskEvidence[]>([]);
   const [rank, setRank] = useState<'model' | 'thread'>('model');
   const [opened, setOpened] = useState<string | null>(null);
@@ -86,7 +103,7 @@ export default function App() {
   const [fixedWindows, setFixedWindows] = useState<string[]>(() => readPreference('fixedWindows', []));
   const [previousVersion, setPreviousVersion] = useState(() => readPreference<{ bundle_version: string } | null>('previousCatalog', null)?.bundle_version);
   const receive = useCallback((response: Collection) => {
-    setCollection(response);
+    setCollection({ data: response.data, status: response.status }); setCollectorState('ready');
     setOfflineData(response.data);
     void savedCollection(response.data).catch(() => undefined);
   }, []);
@@ -99,42 +116,55 @@ export default function App() {
   const running = useRef(false);
   const fullscreenTarget = useRef<HTMLDivElement>(null);
 
+  const reconnect = useCallback(async () => {
+    try { receive(await collectorRequest('data')); } catch {
+      setCollection(null); setCollectorState('offline');
+      void savedCollection().then(data => { setOfflineData(data); setOfflineKnown(Boolean(data.quotas.length || data.events.length)); }, () => undefined);
+    }
+  }, [receive]);
   useEffect(() => {
     const onPop = () => { const path = route(); setView(path); if (path === '/compact') { setCompact(true); setExpanded(false); } };
     window.addEventListener('popstate', onPop);
     const timer = setInterval(() => setNow(Date.now()), 15_000);
     void localData().then(setImported, () => { /* Demo works when browser storage is unavailable. */ });
     if (browserDemo) return () => { window.removeEventListener('popstate', onPop); clearInterval(timer); };
-    const connect = () => void collectorRequest('data').then(receive, () => {
-      setCollection(null);
-      void savedCollection().then(data => { setOfflineData(data); setOfflineKnown(Boolean(data.quotas.length || data.events.length)); }, () => undefined);
-    });
-    connect();
-    window.addEventListener('online', connect);
-    window.addEventListener('offline', connect);
-    return () => {
-      window.removeEventListener('popstate', onPop); window.removeEventListener('online', connect);
-      window.removeEventListener('offline', connect); clearInterval(timer);
-    };
-  }, [receive]);
+    void reconnect();
+    window.addEventListener('online', reconnect);
+    window.addEventListener('offline', reconnect);
+    return () => { window.removeEventListener('popstate', onPop); window.removeEventListener('online', reconnect); window.removeEventListener('offline', reconnect); clearInterval(timer); };
+  }, [reconnect]);
+  useEffect(() => {
+    if (browserDemo || collectorState !== 'offline') return;
+    const timer = setInterval(() => { if (!document.hidden && navigator.onLine) void reconnect(); }, 10_000);
+    return () => clearInterval(timer);
+  }, [collectorState, reconnect]);
+  useEffect(() => {
+    if (collection?.status.accountState !== 'signing_in') { setLoginUrl(null); return; }
+    const timer = setInterval(() => void reconnect(), 1800);
+    return () => clearInterval(timer);
+  }, [collection?.status.accountState, reconnect]);
   const availableCollector = collection != null;
-  const queue = useRef({ files: false, account: false });
-  const refresh = useCallback(async (files: boolean, account: boolean) => {
+  const queue = useRef({ files: false, account: false, retry: false });
+  const refresh = useCallback(async (files: boolean, account: boolean, retry = false) => {
     if (!availableCollector || (!files && !account)) return;
     queue.current.files ||= files;
-    queue.current.account ||= account;
+    queue.current.account ||= account; queue.current.retry ||= retry;
     if (running.current) return;
     running.current = true; setBusy(true); setNotice('');
     try {
       while (queue.current.files || queue.current.account) {
         const next = queue.current;
-        queue.current = { files: false, account: false };
+        queue.current = { files: false, account: false, retry: false };
+        const details = insightsAllowed.current;
         const results = await Promise.allSettled([
-          next.files ? collectorRequest('scan', 'POST') : Promise.resolve(null),
-          next.account ? collectorRequest('account', 'POST') : Promise.resolve(null),
+          next.files ? collectorRequest(details ? 'scan?insights=1' : 'scan', 'POST').then(response => {
+            if (details && insightsAllowed.current && response.insights) setInsights(response.insights);
+            receive(response); return response;
+          }) : Promise.resolve(null),
+          next.account ? collectorRequest(next.retry ? 'account?retry=1' : 'account', 'POST').then(response => { receive(response); return response; }) : Promise.resolve(null),
         ]);
         if (results.some(result => result.status === 'fulfilled' && result.value)) {
-          try { receive(await collectorRequest('data')); } catch { setNotice('The local collector did not respond.'); setCollection(null); setOfflineKnown(true); }
+          try { receive(await collectorRequest('data')); } catch { setNotice('The local collector did not respond.'); setCollection(null); setCollectorState('offline'); setOfflineKnown(true); }
         }
         if (results.some(result => result.status === 'rejected')) setNotice('One or more local sources could not be refreshed.');
       }
@@ -147,7 +177,7 @@ export default function App() {
     const timer = setInterval(poll, 90_000);
     document.addEventListener('visibilitychange', poll);
     return () => { clearInterval(timer); document.removeEventListener('visibilitychange', poll); };
-  }, [mode, availableCollector, captureFiles, captureAccount, refresh]);
+  }, [mode, availableCollector, captureFiles, captureAccount, autoInsights, refresh]);
 
   const setSource = (value: 'demo' | 'local') => {
     if (browserDemo) { setPreviewMode(value); savePreference('mode', value); }
@@ -182,11 +212,11 @@ export default function App() {
   const accountQuotas = data.quotas.filter(item => item.account === account);
   const windows = latestWindows(accountQuotas);
   const quota = windows.find(row => row.window === windowChoice) ?? windows[0];
-  const fixedKey = quota?.provenance === 'provider_reported' && quota.reset && quota.duration ? quota.account + '/' + quota.window : null;
+  const fixedKey = quota?.provenance === 'provider_reported' && !quota.source && quota.reset && quota.duration ? quota.account + '/' + quota.window : null;
   const fixed = fixedKey != null && fixedWindows.includes(fixedKey);
   const inferredStart = fixed && quota?.reset && quota.duration ? quota.reset - quota.duration * 60_000 : null;
   const stale = Boolean(quota?.provenance === 'provider_reported'
-    && ((!collection && offlineKnown) || now - quota.at > bundle.app_defaults.stale_after_seconds * 1000));
+    && (quota.source === 'session_log' || (!collection && offlineKnown) || now - quota.at > bundle.app_defaults.stale_after_seconds * 1000));
   const cycleStart = quota?.reset && quota.reset > windowNow ? quota.start ?? inferredStart : null;
   const segment = quota ? quotaSegment(accountQuotas, quota).map(row => fixed ? { ...row, semantics: 'fixed' as const, start: inferredStart } : row) : [];
   const pace = stale ? null : estimatePace(segment, windowNow, bundle.app_defaults, reserve);
@@ -208,18 +238,24 @@ export default function App() {
     && now - collection.status.modelsAt < bundle.app_defaults.stale_after_seconds * 1000 ? collection.status.models : [];
   const roastEvents = view === '/roast' ? within(events, roastInterval) : [];
   const findings = view === '/roast'
-    ? findRoasts(bundle, roastEvents, mode === 'demo' ? demoTasks(roastEvents) : taskRecords, available, windowNow, roastPeriod) : [];
+    ? findRoasts(bundle, roastEvents, mode === 'demo' ? demoTasks(roastEvents) : [...(autoInsights && captureFiles ? insights.tasks : []), ...taskRecords], available, windowNow, roastPeriod) : [];
   const displayedAccount = (id: string) => {
+    if (id === logAccount) return 'Session log (account unknown)';
     if (id === 'manual:default') return 'Manual account';
     if (id.startsWith('manual:')) return id.slice(7);
     return `Codex account ${id.slice(0, 5).toUpperCase()}`;
   };
   const alias = (id: string) => 'Session ' + id.replace(/^demo-/, '0').slice(-6).toUpperCase();
-  const roastSessions = view === '/roast' ? rankings(roastEvents, 'thread').slice(0, 60).map(row => ({
-    id: row.id, label: `${(!privateMode && row.title) || alias(row.id)} · ${formatDate(row.observedAt, zone, { month: 'short', day: 'numeric' })} ${clock(row.observedAt, zone)}`,
-  })) : [];
+  const conversations = useMemo(() => new Map(rankings(events, 'thread').map(row => [row.id, row])), [events]);
+  const threadLabel = (id: string) => {
+    if (privateMode) return alias(id);
+    const row = conversations.get(id);
+    const title = (captureFiles && autoInsights ? insights.titles[id] : undefined) ?? importTitles[id] ?? row?.title;
+    return title || (row ? `${row.origins.has('agents') ? 'Agent session' : 'Conversation'} · ${formatDate(row.observedAt, zone, { month: 'short', day: 'numeric' })}, ${clock(row.observedAt, zone)}` : alias(id));
+  };
+  const usageTips = view === '/roast' && mode === 'local' ? findUsageTips(bundle, roastEvents, windowNow, roastLimit(roastPeriod) - findings.length, findings.length === 0) : [];
+  const roastSessions = view === '/roast' ? rankings(roastEvents, 'thread').slice(0, 60).map(row => ({ id: row.id, label: threadLabel(row.id) })) : [];
   const status = collection?.status;
-  const showTitles = !privateMode;
   const updatedAt = quota?.at ?? status?.scanAt;
   const sourceLabel = mode === 'demo' ? 'Simulated data' : (collection?.data.events.length || offlineData.events.length) ? (!collection && offlineKnown ? 'Last saved sessions' : 'Sessions on this device') : imported.events.length ? 'Imported metadata' : 'No sessions imported';
   const displayName = (id: string | null, observedAt: number) => modelName(bundle, id, observedAt, available.find(model => model.id === id)?.name);
@@ -242,12 +278,13 @@ export default function App() {
     const candidates = [];
     for (const file of files) {
       if (!file.name.toLowerCase().endsWith('.jsonl') || file.size > 64 * 1024 * 1024) throw new Error('Select plain Codex JSONL session files up to 64 MB.');
-      candidates.push(parseRollout(await file.text(), true));
+      candidates.push(parseRollout(await file.text(), true, true));
     }
     const selected = selectRollouts(candidates);
+    setImportTitles(previous => ({ ...previous, ...Object.fromEntries(selected.filter(row => row.preview).map(row => [row.thread!, row.preview!])) }));
     const normalized = selected.flatMap(rollout => rollout.events);
     if (normalized.length) {
-      setImported(await localData({ version: 1, events: normalized, quotas: [] }));
+      setImported(await localData({ version: 1, events: normalized, quotas: selected.flatMap(rollout => rollout.quotas) }));
       setSource('local');
     }
     return storeTaskRecords(selected.flatMap(rollout => rollout.tasks));
@@ -261,7 +298,7 @@ export default function App() {
       if (file.size > 64 * 1024 * 1024) throw new Error('Use the local collector for session files larger than 64 MB.');
       const body = await file.text();
       if (file.name.toLowerCase().endsWith('.jsonl')) {
-        const rollout = parseRollout(body);
+        const rollout = parseRollout(body, true, true);
         if (!rollout.thread) throw new Error('One of the files does not contain a recognizable Codex session.');
         rollouts.push(rollout);
         gaps += rollout.gaps;
@@ -270,8 +307,11 @@ export default function App() {
         catch { throw new Error('Import a RoastMyTokens metadata export in JSON format.'); }
       }
     }
-    incoming = mergeData(incoming, { version: 1, events: selectRollouts(rollouts).flatMap(rollout => rollout.events), quotas: [] });
+    const selected = selectRollouts(rollouts);
+    incoming = mergeData(incoming, { version: 1, events: selected.flatMap(rollout => rollout.events), quotas: selected.flatMap(rollout => rollout.quotas) });
     if (!incoming.events.length && !incoming.quotas.length) throw new Error('No usable readings were found in the selected files.');
+    setImportTitles(previous => ({ ...previous, ...Object.fromEntries(selected.filter(row => row.preview).map(row => [row.thread!, row.preview!])) }));
+    storeTaskRecords(selected.flatMap(rollout => rollout.tasks));
     setImported(await localData(incoming)); setSource('local'); setNow(Date.now());
     if (gaps) setNotice(`${gaps} imported records have partial coverage.`);
   }
@@ -280,13 +320,35 @@ export default function App() {
     setAccountChoice(row.account); setWindowChoice(row.window); setNow(Date.now());
   }
   function changeCapture(type: 'files' | 'account', active: boolean) {
-    if (type === 'files') { setCaptureFiles(active); savePreference('captureFiles', active); }
+    if (type === 'files') { if (!active) changeInsights(false); setCaptureFiles(active); savePreference('captureFiles', active); }
     else { setCaptureAccount(active); savePreference('captureAccount', active); }
     if (active) setSource('local');
   }
+  function changeInsights(value: boolean) {
+    insightsAllowed.current = value; setAutoInsights(value); savePreference('autoInsights', value);
+    if (!value) setInsights(noInsights);
+    else changeCapture('files', true);
+  }
+  const connection: ConnectionProps = {
+    connected: captureFiles && autoInsights && captureAccount, busy, accountEnabled: captureAccount,
+    accountState: status?.accountState ?? 'idle', loginUrl,
+    onConnect: () => { changeCapture('files', true); changeCapture('account', true); changeInsights(true); },
+    onLogin: () => { void (async () => {
+      try {
+        const response = await fetch('/api/login', { method: 'POST', credentials: 'same-origin' });
+        if (!response.ok) throw new Error();
+        const { url } = await response.json();
+        if (new URL(url).origin !== 'https://auth.openai.com') throw new Error();
+        setLoginUrl(url); await reconnect();
+      } catch { setNotice('Sign-in could not start. Check the Codex connection and try again.'); await reconnect(); }
+    })(); },
+    onCancelLogin: () => { void collectorRequest('login/cancel', 'POST').then(reconnect, reconnect); },
+    onRetry: () => void refresh(false, true, true),
+  };
   async function clearData() {
     if (availableCollector) setCollection(await collectorRequest('clear', 'POST'));
     await savedCollection('clear');
+    changeInsights(false); setImportTitles({}); setLoginUrl(null);
     setOfflineData(emptyData); setOfflineKnown(false);
     setCaptureFiles(false); setCaptureAccount(false); savePreference('captureFiles', false); savePreference('captureAccount', false);
     setImported(await localData('clear')); setExclusions([]); setTaskRecords([]); setSource('local');
@@ -336,7 +398,8 @@ export default function App() {
           <h1>Roast me<span>.</span></h1><p>Big settings, small tasks, and what to try next time.</p></div></section>
         <section className="roast-controls card"><div><PeriodPicker value={roastPeriod} onChange={setRoastPeriod} roast/><span>{periods.find(item => item.id === roastPeriod)?.detail}</span></div></section>
         <RoastResults demo={mode === 'demo'} results={findings} limit={roastLimit(roastPeriod)} hasRange={roastInterval != null}
-          zone={zone} threadLabel={id => (!privateMode && data.events.find(event => event.thread === id)?.title) || alias(id)}
+          zone={zone} threadLabel={threadLabel} usageTips={usageTips} scanning={busy && captureFiles} hasEvents={roastEvents.length > 0}
+          automatic={availableCollector && captureFiles && autoInsights} connection={availableCollector ? connection : undefined}
           sessions={roastSessions} collector={Boolean(availableCollector && collection?.status.scanAt)}
           analyze={analyzeThreads} analyzeFiles={analyzeFiles} clear={() => setTaskRecords([])} hasEvidence={taskRecords.length > 0}/>
       </> : <>
@@ -365,14 +428,15 @@ export default function App() {
             </select><ChevronDown size={13}/></label>}
             <div className="quota-main"><Ring quota={quota}/><div className="quota-meta">
               {quota ? <>
-                <div className="remaining"><span className="small-label">REMAINING</span><strong>{pct(100 - quota.used)}</strong></div>
+                <div className="remaining"><span className="small-label">{quota.source === 'session_log' ? 'REMAINING AT LAST READING' : 'REMAINING'}</span><strong>{pct(Math.max(0, 100 - quota.used))}</strong></div>
                 <div className="reset"><CalendarClock size={16}/><div><span className="small-label">NEXT RESET</span><strong>{quota.reset ? (quota.reset > windowNow ? 'In ' + until(quota.reset, windowNow) : 'Reset time passed') : 'Unknown'}</strong>
                   {quota.reset && <small>{formatDate(quota.reset, zone, { weekday: 'short', day: 'numeric', month: 'short' })} · {clock(quota.reset, zone)}</small>}</div></div>
-              </> : <div><strong>Quota unavailable</strong><p className="helper">Connect Codex or add a reading.</p><button className="text-button" onClick={() => setSettings(true)} type="button">Set up <ArrowRight size={14}/></button></div>}
+              </> : <div><strong>Quota unavailable</strong>{availableCollector ? <Connection {...connection}/> : <><p className="helper">{browserDemo ? 'Import a session file or add a reading.' : collectorState === 'checking' ? 'Connecting to the local collector…' : 'The local collector is offline.'}</p><button className="text-button" onClick={() => browserDemo ? setSettings(true) : void reconnect()} type="button">{browserDemo ? 'Set up' : 'Reconnect'} <ArrowRight size={14}/></button></>}</div>}
             </div></div>
+            {quota && availableCollector && (!connection.connected || (quota.source === 'session_log' && connection.accountState !== 'connected')) && <Connection {...connection}/>}
             <div className="meter-note" title={quota?.provenance === 'provider_reported' ? quota.name : undefined}>
-              <span><i className={stale ? 'warning-dot' : 'muted-dot'}/>{quota?.provenance === 'user_entered' ? 'Manual reading' : quota?.provenance === 'provider_reported' ? 'Codex App Server' : mode === 'demo' ? 'Simulated quota' : 'Waiting for a reading'}</span>
-              {stale ? <span className="warning-text">Outdated reading</span> : quota && <span>{clock(quota.at, zone)}</span>}
+              <span><i className={stale ? 'warning-dot' : 'muted-dot'}/>{quota?.provenance === 'user_entered' ? 'Manual reading' : quota?.source === 'session_log' ? 'Codex session log · account unknown' : quota?.provenance === 'provider_reported' ? 'Codex App Server' : mode === 'demo' ? 'Simulated quota' : 'Waiting for a reading'}</span>
+              {quota?.source === 'session_log' ? <span className="warning-text">Last recorded {formatDate(quota.at, zone, { month: 'short', day: 'numeric' })} · {clock(quota.at, zone)}</span> : stale ? <span className="warning-text">Outdated reading</span> : quota && <span>{clock(quota.at, zone)}</span>}
             </div>
             {shortLimit && <p className="quota-warning">5-hour window · {pct(shortLimit.used)} used</p>}
             <div className="pace"><span className="pace-icon">{pace?.adjustment != null && pace.adjustment < 0 ? <ArrowDownRight size={17}/> : <Activity size={17}/>}</span><div>
@@ -411,13 +475,13 @@ export default function App() {
               {rankRows.slice(0, rankLimit).map((row, i) => <div className="rank-item" key={row.id}><button className="rank-row" type="button" aria-expanded={opened === row.id}
                 onClick={() => setOpened(opened === row.id ? null : row.id)}>
                 <span className="rank-index">{String(i + 1).padStart(2, '0')}</span>
-                <span className="rank-name"><strong>{rank === 'model' ? displayName(row.model, row.observedAt) : (showTitles ? row.title : null) || alias(row.id)}</strong>
+                <span className="rank-name"><strong>{rank === 'model' ? displayName(row.model, row.observedAt) : threadLabel(row.id)}</strong>
                   <small>{[...row.origins].map(origin => productLabels[origin]).join(' · ')}</small></span>
                 <span className="rank-bar" aria-hidden="true"><i style={{ width: pct(row.tokens / rankRows[0].tokens * 100) }}/></span>
                 <span className="rank-value"><strong>{formatTokens(row.tokens)}</strong><small>{pct(row.tokens / volume * 100)}</small></span><ChevronRight size={14} className={opened === row.id ? 'down' : ''}/>
               </button>
               {opened === row.id && <div className="rank-detail"><p>{integer.format(row.tokens)} tokens across {row.count} records in this period.</p>
-                {rank === 'thread' && <p>Models · {[...row.models].map(id => displayName(id, row.observedAt)).join(', ') || 'Unknown'}{row.parent ? ' · Agent for ' + alias(row.parent) : ''}</p>}
+                {rank === 'thread' && <p>Models · {[...row.models].map(id => displayName(id, row.observedAt)).join(', ') || 'Unknown'}{row.parent ? ' · Agent for ' + threadLabel(row.parent) : ''}</p>}
                 <p>Effort · {[...row.effort].map(([key, value]) => `${key} (${formatTokens(value)})`).join(', ')}</p>
                 <p>Speed · {[...row.speed].map(([key, value]) => `${key} (${formatTokens(value)})`).join(', ')}</p>
                 {rank === 'thread' && <button className="button secondary" onClick={() => setExclusions([...exclude, row.id])} type="button">Exclude conversation</button>}
@@ -442,6 +506,8 @@ export default function App() {
       privateMode={privateMode} onPrivacy={setPrivate} reserve={reserve} onReserve={value => { setReserve(value); savePreference('reserve', value); }}
       onImport={importFiles} onManual={addManual} data={realData} collector={availableCollector} busy={busy} captureFiles={captureFiles} captureAccount={captureAccount}
       scanAt={status?.scanAt ?? null} accountAt={status?.accountAt ?? null} gaps={status?.gaps ?? 0} accountError={status?.accountError ?? false}
+      browserDemo={browserDemo} connection={connection} collectorState={collectorState} onReconnect={reconnect} autoInsights={autoInsights} onInsights={changeInsights} files={status?.files ?? 0}
+      onFolder={status?.canChooseFolder ? async () => { await collectorRequest('folder', 'POST'); changeCapture('files', true); await refresh(true, false); } : undefined}
       onCapture={changeCapture} onRefresh={() => void refresh(captureFiles, captureAccount)} onClear={clearData} exclusions={exclude.length}
       onRestore={() => setExclusions([])} onCatalog={changeCatalog} policyVersion={bundle.bundle_version}
       previousVersion={previousVersion} onCatalogRevert={revertCatalog}

@@ -1,3 +1,5 @@
+import { Connection } from './Connection.tsx';
+import type { ConnectionProps } from './Connection.tsx';
 import { useEffect, useRef, useState } from 'react';
 import { Database, Download, EyeOff, FolderOpen, PencilLine, RefreshCw, Settings2, Upload, X } from 'lucide-react';
 import { Temporal } from '@js-temporal/polyfill';
@@ -6,6 +8,8 @@ import { catalog } from '../../../packages/policies/catalog.ts';
 import { clock } from './format.ts';
 
 type Props = {
+  browserDemo: boolean; connection: ConnectionProps; collectorState: 'checking' | 'offline' | 'ready'; onReconnect: () => void;
+  autoInsights: boolean; onInsights: (value: boolean) => void; files: number; onFolder?: () => Promise<void>;
   onClose: () => void; zone: string; setZone: (zone: string) => void; privateMode: boolean;
   onPrivacy: (value: boolean) => void; reserve: number; onReserve: (value: number) => void; onImport: (files: File[]) => Promise<void>;
   onManual: (row: Quota) => Promise<void>; data: Dataset; collector: boolean; busy: boolean;
@@ -18,7 +22,7 @@ type Props = {
 };
 
 export function Settings({
-  onClose, zone, setZone, privateMode, onPrivacy, reserve, onReserve, onImport, onManual, data,
+  browserDemo, connection, collectorState, onReconnect, autoInsights, onInsights, files, onFolder, onClose, zone, setZone, privateMode, onPrivacy, reserve, onReserve, onImport, onManual, data,
   collector, busy, captureFiles, captureAccount, onCapture, scanAt, accountAt, gaps, accountError, onRefresh,
   onClear, exclusions, onRestore, onCatalog, policyVersion, previousVersion, onCatalogRevert, allowFixed, fixed, onFixed, theme, onTheme,
 }: Props) {
@@ -48,13 +52,17 @@ export function Settings({
         <button className="icon-btn" type="button" onClick={onClose} aria-label="Close settings"><X size={20}/></button></div>
       {message && <div className="notice" role="status">{message}</div>}
       <section><h3><Database size={16}/> Data sources</h3>
-        <p>{collector ? 'Local collector available. Enable the sources you want to use.' : 'Browser-only mode. Imports and manual readings stay in this browser.'}</p>
+        <p>{collector ? 'Local collector available. Your Codex folder and account can update automatically.' : browserDemo ? 'Browser-only mode. Imports and manual readings stay in this browser.' : collectorState === 'checking' ? 'Connecting to the local collector…' : 'The local collector is offline. Reconnect to restore automatic updates.'}</p>
+        {!collector && !browserDemo && <button className="button secondary" type="button" onClick={onReconnect}>Reconnect to collector</button>}
+        {collector && <Connection {...connection}/>}
         {collector && <div className="toggle-group">
           <label><input type="checkbox" checked={captureFiles} onChange={event => onCapture('files', event.target.checked)}/> Read sessions from the configured Codex folder</label>
           <label><input type="checkbox" checked={captureAccount} onChange={event => onCapture('account', event.target.checked)}/> Read quota and available models from Codex</label>
+          <label><input type="checkbox" checked={autoInsights && captureFiles} onChange={event => onInsights(event.target.checked)}/> Read conversation names and analyze requests locally for automatic tips</label>
+          {onFolder && <button className="text-button" type="button" disabled={busy} onClick={() => perform(onFolder, 'Folder selection finished.')}>Choose Codex folder…</button>}
           {allowFixed && <label><input type="checkbox" checked={fixed} onChange={event => onFixed(event.target.checked)}/> The selected quota window resets on a fixed cycle</label>}
-          <p>{scanAt ? `Sessions checked at ${clock(scanAt, zone)}${gaps ? ` · ${gaps} records or files with partial coverage` : ''}.` : 'No folder readings yet.'}
-            {' '}{accountError ? 'Codex returned no quota for the current session.' : accountAt ? `Quota checked at ${clock(accountAt, zone)}.` : 'No account readings yet.'}</p>
+          <p>{scanAt ? `Sessions checked at ${clock(scanAt, zone)} · ${files} session files found${gaps ? ` · ${gaps} records or files with partial coverage` : ''}.` : 'No folder readings yet.'}
+            {' '}{accountAt ? `Quota checked at ${clock(accountAt, zone)}.` : ''}</p>
           <button type="button" className="button secondary" onClick={onRefresh} disabled={busy || (!captureFiles && !captureAccount)}><RefreshCw size={14}/> Refresh sources</button>
         </div>}
         <div className="import-actions"><label className="button secondary file-input"><Upload size={15}/> Import files <input type="file" multiple accept=".json,.jsonl" onChange={event => {
@@ -65,7 +73,7 @@ export function Settings({
           event.target.value = '';
         }}/></label>
           <button className="button secondary" type="button" onClick={exportFile} disabled={!data.events.length && !data.quotas.length}><Download size={15}/> Export metadata</button></div>
-        <p className="helper">Use Codex JSONL session files or a RoastMyTokens JSON export.</p>
+        <p className="helper">Import Codex JSONL to read usage, quota snapshots, names, and requests for tips on this device. A metadata JSON export supplies counts only.</p>
       </section>
       <section><h3><PencilLine size={16}/> Add a quota reading</h3>
         <form className="manual-form" onSubmit={event => {

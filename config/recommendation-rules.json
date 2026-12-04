@@ -126,5 +126,105 @@
       "low"
     ],
     "roast_template_id": "reasoning_default"
+  },
+  {
+    "id": "R08",
+    "version": "1.0.0",
+    "status": "active",
+    "source_ids": [
+      "S8"
+    ],
+    "verified_at": "2026-12-05",
+    "effective_from": "2026-12-04",
+    "effective_to": null,
+    "scope": "Local workflow experiment based on observed token components.",
+    "required_evidence": [
+      "observed_token_components"
+    ],
+    "exclude_if": [
+      "missing_required_components"
+    ],
+    "alternative_strategy": "suggest_workflow_experiment",
+    "quality_claim_without_evaluation": "not_evaluated",
+    "quantitative_comparison_requires": [],
+    "roast_template_id": "repeated_input",
+    "pattern": "repeated_input",
+    "minimum_records": 3,
+    "minimum_tokens": 32000
+  },
+  {
+    "id": "R09",
+    "version": "1.0.0",
+    "status": "active",
+    "source_ids": [
+      "S8"
+    ],
+    "verified_at": "2026-12-05",
+    "effective_from": "2026-12-04",
+    "effective_to": null,
+    "scope": "Local workflow experiment based on observed token components.",
+    "required_evidence": [
+      "observed_token_components"
+    ],
+    "exclude_if": [
+      "missing_required_components"
+    ],
+    "alternative_strategy": "suggest_workflow_experiment",
+    "quality_claim_without_evaluation": "not_evaluated",
+    "quantitative_comparison_requires": [],
+    "roast_template_id": "visible_output",
+    "pattern": "visible_output",
+    "minimum_records": 1,
+    "minimum_tokens": 2000
+  },
+  {
+    "id": "R10",
+    "version": "1.0.0",
+    "status": "active",
+    "source_ids": [
+      "S8"
+    ],
+    "verified_at": "2026-12-05",
+    "effective_from": "2026-12-04",
+    "effective_to": null,
+    "scope": "Local workflow experiment based on observed token components.",
+    "required_evidence": [
+      "observed_token_components"
+    ],
+    "exclude_if": [
+      "missing_required_components"
+    ],
+    "alternative_strategy": "suggest_workflow_experiment",
+    "quality_claim_without_evaluation": "not_evaluated",
+    "quantitative_comparison_requires": [],
+    "roast_template_id": "reasoning",
+    "pattern": "reasoning",
+    "minimum_records": 1,
+    "minimum_tokens": 1500
+  },
+  {
+    "id": "R11",
+    "version": "1.0.0",
+    "status": "active",
+    "source_ids": [
+      "S8"
+    ],
+    "verified_at": "2026-12-05",
+    "effective_from": "2026-12-04",
+    "effective_to": null,
+    "scope": "Local workflow experiment based on observed token components.",
+    "required_evidence": [
+      "observed_token_components"
+    ],
+    "exclude_if": [
+      "missing_required_components"
+    ],
+    "alternative_strategy": "suggest_workflow_experiment",
+    "quality_claim_without_evaluation": "not_evaluated",
+    "quantitative_comparison_requires": [],
+    "roast_template_id": "baseline",
+    "pattern": "baseline",
+    "minimum_records": 1,
+    "minimum_tokens": 1
   }
 ]
