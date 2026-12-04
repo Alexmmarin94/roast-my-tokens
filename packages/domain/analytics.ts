@@ -8,10 +8,10 @@ export const DAY = 24 * HOUR;
 export type Period = 'today' | 'week' | 'month' | 'cycle';
 export type Interval = { start: number; end: number };
 export const periods: { id: Period; label: string; detail: string }[] = [
-  { id: 'today', label: 'Hoy', detail: 'Desde medianoche' },
-  { id: 'week', label: '7 días', detail: 'Últimos 7 días' },
-  { id: 'month', label: '30 días', detail: 'Últimos 30 días' },
-  { id: 'cycle', label: 'Ciclo', detail: 'Ciclo activo' },
+  { id: 'today', label: 'Today', detail: 'Since midnight' },
+  { id: 'week', label: '7 days', detail: 'Last 7 days' },
+  { id: 'month', label: '30 days', detail: 'Last 30 days' },
+  { id: 'cycle', label: 'Cycle', detail: 'Current cycle' },
 ];
 
 export function periodInterval(period: Period, now: number, zone: string, cycleStart: number | null): Interval | null {
@@ -64,8 +64,8 @@ export function rankings(events: UsageEvent[], groupBy: 'model' | 'thread') {
     group.observedAt = Math.max(group.observedAt, event.at);
     group.origins.add(event.origin);
     if (event.model) group.models.add(event.model);
-    group.effort.set(event.effort ?? 'Desconocido', (group.effort.get(event.effort ?? 'Desconocido') ?? 0) + tokens);
-    group.speed.set(event.speed ?? 'Desconocida', (group.speed.get(event.speed ?? 'Desconocida') ?? 0) + tokens);
+    group.effort.set(event.effort ?? 'Unknown', (group.effort.get(event.effort ?? 'Unknown') ?? 0) + tokens);
+    group.speed.set(event.speed ?? 'Unknown', (group.speed.get(event.speed ?? 'Unknown') ?? 0) + tokens);
   }
   return [...groups.values()].sort((a, b) => b.tokens - a.tokens || a.id.localeCompare(b.id));
 }

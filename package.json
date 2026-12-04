@@ -1,6 +1,6 @@
 {
   "name": "roast-my-tokens",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "private": true,
   "type": "module",
   "engines": {
@@ -14,7 +14,9 @@
     "policies:check": "node packages/policies/check.ts",
     "test": "node --test tests/*.test.ts",
     "test:browser": "node --test tests/browser.e2e.ts",
-    "policies:export": "node packages/policies/export.ts"
+    "policies:export": "node packages/policies/export.ts",
+    "build:demo": "vite build --mode browser-demo --outDir ../../dist-demo",
+    "preview:demo": "vite preview --mode browser-demo --outDir ../../dist-demo --host 127.0.0.1 --port 4174 --strictPort"
   },
   "dependencies": {
     "@fontsource-variable/manrope": "5.3.0",

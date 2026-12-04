@@ -1,22 +1,24 @@
-# Actualizar modelos, tarifas y reglas
+# Update models, rates, and rules
 
-El selector de modelos de Codex proporciona la disponibilidad de la cuenta al conectar el App Server. Sus resultados caducan por separado del catálogo. Los modelos nuevos que llegan en registros conservan su identificador y pueden aparecer en el ranking aunque todavía no tengan ficha.
+When connected, the Codex App Server supplies the current account’s model picker and supported effort levels. Availability expires independently of the bundled policies. New model identifiers are preserved and can appear in rankings before the catalog describes them.
 
-## Editar y validar
+## Edit and validate
 
-1. Contrasta la [documentación de modelos](https://developers.openai.com/api/docs/models), [tarifas de créditos de Codex](https://learn.chatgpt.com/docs/pricing) y [precios de la API](https://developers.openai.com/api/docs/pricing). Registra fuente, alcance y fecha de verificación.
-2. Edita `config/models.json`, `config/rate-cards.json`, `config/api-rate-cards.json`, `config/quota-policies.json` o `config/recommendation-rules.json` según lo que cambie. Reglas y plantillas tienen archivos distintos.
-3. Actualiza el número del paquete en `config/manifest.json`. Conserva registros históricos y fechas reales de vigencia. Una tarifa con fecha de inicio desconocida guarda `effective_from: null` y permanece como referencia.
-4. Ejecuta `npm run policies:check`, `npm test` y `npm run build`.
+1. Check the official [model documentation](https://developers.openai.com/api/docs/models), [Codex credit rates](https://learn.chatgpt.com/docs/pricing), and [API prices](https://developers.openai.com/api/docs/pricing). Record the source, scope, and verification date.
+2. Update the relevant records in `config/models.json`, `config/rate-cards.json`, `config/api-rate-cards.json`, `config/quota-policies.json`, or `config/recommendation-rules.json`. English roast copy lives in `config/roast-templates.json`.
+3. Bump the bundle version in `config/manifest.json`. Preserve historical records and actual effective dates. Rates without a confirmed start date keep `effective_from: null` and remain reference-only.
+4. Run `npm run policies:check`, `npm test`, and `npm run build`.
 
-El esquema Zod valida referencias cruzadas entre fuentes, reglas, plantillas y modelos, además de condiciones y solapamientos de tarifas. Cada tarifa aplicable lleva vigencias, caducidad y unidad explícita. Los coeficientes de cuota de suscripción quedan desconocidos.
+The Zod schema checks references among sources, rules, templates, and models. It also checks rate eligibility and overlapping effective periods. Active rates specify effective dates, expiry, and their units. Subscription quota weights remain unknown until supported by evidence.
 
-## Aplicar un catálogo sin reconstruir el panel
+## Apply a catalog in the dashboard
 
 ```sh
-node packages/policies/export.ts > catalogo-roast.json
+node packages/policies/export.ts > roast-catalog.json
 ```
 
-En Ajustes, selecciona **Cargar catálogo JSON**. La aplicación valida el paquete antes de aplicarlo y conserva la versión previa para poder volver a ella en el mismo navegador. **Restaurar incluido** recupera el catálogo de la compilación. El paquete se puede revisar con el diff de Git antes de distribuirlo.
+In Settings, select **Import catalog JSON**. The app validates the bundle before applying it and retains the previous version so you can revert in the same browser. **Restore bundled catalog** returns to the version shipped with the app.
 
-Las referencias de créditos Astra y Sol se contrastaron con OpenAI el 4 de diciembre de 2026. Permanecen como referencia por falta de vigencias aplicables y evidencia de facturación por evento. El panel actual muestra comparaciones de configuración sin cifras de ahorro. Un cambio de umbral, esfuerzo admitido o plantilla se hace por datos. Un detector que requiera nueva evidencia necesita una implementación y pruebas.
+Schema 2 uses `roast_templates` for English copy. Schema 1 exports that use the bundled template IDs are migrated to the English templates on import. For a legacy custom template with its own ID, update the catalog to schema 2 and supply reviewed English copy before importing. Other model, rate, and rule metadata is preserved during migration.
+
+The Astra and Sol credit rates were checked against OpenAI on December 4, 2026. They remain reference-only while their applicable effective dates and event billing context are unverified. The current dashboard compares configurations and leaves savings unmeasured. Thresholds, effort settings, and templates are data changes. A rule that depends on a new kind of evidence needs a detector and tests.

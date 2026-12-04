@@ -17,12 +17,13 @@ type View = '/' | '/compact' | '/roast';
 type Status = { files: number; gaps: number; scanAt: number | null; account: string | null; accountAt: number | null;
   accountError: boolean; models: Availability[]; modelsAt: number | null };
 type Collection = { data: Dataset; status: Status };
+const browserDemo = import.meta.env.MODE === 'browser-demo';
 const route = (): View => location.pathname === '/compact' ? '/compact' : location.pathname === '/roast' ? '/roast' : '/';
-const periodLabels: Record<Period, string> = { today: 'Día', week: 'Semana', month: 'Mes', cycle: 'Ciclo' };
+const periodLabels: Record<Period, string> = { today: 'Day', week: 'Week', month: 'Month', cycle: 'Cycle' };
 
 async function collectorRequest(path: string, method = 'GET'): Promise<Collection> {
   const response = await fetch('/api/' + path, { method, cache: 'no-store', credentials: 'same-origin' });
-  if (!response.ok || !response.headers.get('content-type')?.includes('application/json')) throw new Error('El colector local no respondió.');
+  if (!response.ok || !response.headers.get('content-type')?.includes('application/json')) throw new Error('The local collector did not respond.');
   return await response.json() as Collection;
 }
 
@@ -32,7 +33,7 @@ function readCatalog() {
 }
 
 function PeriodPicker({ value, onChange, roast = false }: { value: Period; onChange: (value: Period) => void; roast?: boolean }) {
-  return <div className="segmented" role="group" aria-label="Periodo">
+  return <div className="segmented" role="group" aria-label="Time range">
     {periods.map(period => <button key={period.id} type="button" aria-pressed={value === period.id} onClick={() => onChange(period.id)}>
       {roast ? periodLabels[period.id] : period.label}
     </button>)}
@@ -40,14 +41,14 @@ function PeriodPicker({ value, onChange, roast = false }: { value: Period; onCha
 }
 
 function Ring({ quota }: { quota: Quota | undefined }) {
-  return <div className="ring" aria-label={quota ? pct(quota.used) + ' consumido' : 'Cuota no disponible'}>
+  return <div className="ring" aria-label={quota ? pct(quota.used) + ' used' : 'Quota unavailable'}>
     <svg viewBox="0 0 186 186" aria-hidden="true">
       <defs><linearGradient id="meter" x1="0" x2="1" y1="0" y2="1"><stop stopColor="#f8cb7c"/><stop offset="1" stopColor="#e9a048"/></linearGradient></defs>
       <circle cx="93" cy="93" r="78" fill="none" stroke="#33312b" strokeWidth="10"/>
       {quota && <circle cx="93" cy="93" r="78" fill="none" stroke="url(#meter)" strokeWidth="10" strokeLinecap="round" pathLength="100"
         strokeDasharray={quota.used ? `${quota.used} 100` : '0 100'} opacity={quota.used > 0 ? 1 : 0} transform="rotate(-90 93 93)"/>}
     </svg>
-    <div><strong>{quota ? <>{decimal.format(quota.used)}<small>%</small></> : '—'}</strong><span>{quota ? 'consumido' : 'sin lectura'}</span></div>
+    <div><strong>{quota ? <>{decimal.format(quota.used)}<small>%</small></> : '—'}</strong><span>{quota ? 'used' : 'no reading'}</span></div>
   </div>;
 }
 
@@ -56,7 +57,7 @@ export default function App() {
   const [compact, setCompact] = useState(() => route() === '/compact' || readPreference('compact', false));
   const [mode, setMode] = useState<'demo' | 'local'>(() => readPreference('mode', 'demo'));
   useEffect(() => {
-    document.title = `RoastMyTokens · ${view === '/roast' ? 'Roast me' : view === '/compact' ? 'Panel compacto' : 'Panel de consumo'}`;
+    document.title = `RoastMyTokens · ${view === '/roast' ? 'Roast me' : view === '/compact' ? 'Compact dashboard' : 'Usage dashboard'}`;
   }, [view]);
   const [period, setPeriod] = useState<Period>('week');
   const [roastPeriod, setRoastPeriod] = useState<Period>('week');
@@ -100,6 +101,7 @@ export default function App() {
     window.addEventListener('popstate', onPop);
     const timer = setInterval(() => setNow(Date.now()), 15_000);
     void localData().then(setImported, () => { /* Demo works when browser storage is unavailable. */ });
+    if (browserDemo) return () => { window.removeEventListener('popstate', onPop); clearInterval(timer); };
     const connect = () => void collectorRequest('data').then(receive, () => {
       setCollection(null);
       void savedCollection().then(data => { setOfflineData(data); setOfflineKnown(Boolean(data.quotas.length || data.events.length)); }, () => undefined);
@@ -129,9 +131,9 @@ export default function App() {
           next.account ? collectorRequest('account', 'POST') : Promise.resolve(null),
         ]);
         if (results.some(result => result.status === 'fulfilled' && result.value)) {
-          try { receive(await collectorRequest('data')); } catch { setNotice('El colector local no respondió.'); setCollection(null); setOfflineKnown(true); }
+          try { receive(await collectorRequest('data')); } catch { setNotice('The local collector did not respond.'); setCollection(null); setOfflineKnown(true); }
         }
-        if (results.some(result => result.status === 'rejected')) setNotice('Alguna fuente local no pudo actualizarse.');
+        if (results.some(result => result.status === 'rejected')) setNotice('One or more local sources could not be refreshed.');
       }
     } finally { running.current = false; setBusy(false); setNow(Date.now()); }
   }, [availableCollector, receive]);
@@ -201,12 +203,16 @@ export default function App() {
   const available = mode === 'demo' ? demoAvailability : captureAccount && collection?.status.modelsAt
     && now - collection.status.modelsAt < bundle.app_defaults.stale_after_seconds * 1000 ? collection.status.models : [];
   const findings = view === '/roast' ? findRoasts(bundle, within(events, roastInterval), available, windowNow) : [];
-  const displayedAccount = (id: string) => id.startsWith('manual:') ? id.slice(7) : `Cuenta Codex ${id.slice(0, 5).toUpperCase()}`;
-  const alias = (id: string) => 'Sesión ' + id.replace(/^demo-/, '0').slice(-6).toUpperCase();
+  const displayedAccount = (id: string) => {
+    if (id === 'manual:default') return 'Manual account';
+    if (id.startsWith('manual:')) return id.slice(7);
+    return `Codex account ${id.slice(0, 5).toUpperCase()}`;
+  };
+  const alias = (id: string) => 'Session ' + id.replace(/^demo-/, '0').slice(-6).toUpperCase();
   const status = collection?.status;
   const showTitles = !privateMode;
   const updatedAt = quota?.at ?? status?.scanAt;
-  const sourceLabel = mode === 'demo' ? 'Datos simulados' : (collection?.data.events.length || offlineData.events.length) ? (!collection && offlineKnown ? 'Últimas sesiones guardadas' : 'Sesiones de este dispositivo') : imported.events.length ? 'Metadatos importados' : 'Sin sesiones importadas';
+  const sourceLabel = mode === 'demo' ? 'Simulated data' : (collection?.data.events.length || offlineData.events.length) ? (!collection && offlineKnown ? 'Last saved sessions' : 'Sessions on this device') : imported.events.length ? 'Imported metadata' : 'No sessions imported';
   const displayName = (id: string | null, observedAt: number) => modelName(bundle, id, observedAt, available.find(model => model.id === id)?.name);
 
   async function importFiles(files: File[]) {
@@ -214,22 +220,22 @@ export default function App() {
     let incoming = emptyData;
     let gaps = 0;
     for (const file of files) {
-      if (file.size > 64 * 1024 * 1024) throw new Error('Para sesiones de más de 64 MB, usa el colector local.');
+      if (file.size > 64 * 1024 * 1024) throw new Error('Use the local collector for session files larger than 64 MB.');
       const body = await file.text();
       if (file.name.toLowerCase().endsWith('.jsonl')) {
         const rollout = parseRollout(body);
-        if (!rollout.thread) throw new Error('No se encontró una sesión reconocible de Codex en uno de los archivos.');
+        if (!rollout.thread) throw new Error('One of the files does not contain a recognizable Codex session.');
         rollouts.push(rollout);
         gaps += rollout.gaps;
       } else {
         try { incoming = mergeData(incoming, importMetadata(JSON.parse(body))); }
-        catch { throw new Error('El JSON debe ser una copia de metadatos de RoastMyTokens.'); }
+        catch { throw new Error('Import a RoastMyTokens metadata export in JSON format.'); }
       }
     }
     incoming = mergeData(incoming, { version: 1, events: selectRollouts(rollouts).flatMap(rollout => rollout.events), quotas: [] });
-    if (!incoming.events.length && !incoming.quotas.length) throw new Error('Los archivos seleccionados no contienen lecturas utilizables.');
+    if (!incoming.events.length && !incoming.quotas.length) throw new Error('No usable readings were found in the selected files.');
     setImported(await localData(incoming)); setSource('local'); setNow(Date.now());
-    if (gaps) setNotice(`${gaps} registros de las sesiones importadas tienen cobertura parcial.`);
+    if (gaps) setNotice(`${gaps} imported records have partial coverage.`);
   }
   async function addManual(row: Quota) {
     setImported(await localData({ version: 1, events: [], quotas: [row] })); setSource('local');
@@ -254,12 +260,12 @@ export default function App() {
     }
     try {
       const next = validateCatalog(JSON.parse(await file.text()));
-      if (next.bundle_version === bundle.bundle_version) throw new Error('El catálogo tiene la misma versión activa.');
+      if (next.bundle_version === bundle.bundle_version) throw new Error('This catalog version is already active.');
       savePreference('previousCatalog', bundle); setPreviousVersion(bundle.bundle_version);
       setBundle(next); savePreference('catalog', next);
     } catch (error) {
-      if (error instanceof Error && error.message.startsWith('El catálogo')) throw error;
-      throw new Error('El catálogo no cumple el esquema, las vigencias o las reglas disponibles.');
+      if (error instanceof Error && error.message === 'This catalog version is already active.') throw error;
+      throw new Error('The catalog failed validation. Check its schema, effective dates, and supported rules.');
     }
   }
 
@@ -273,142 +279,142 @@ export default function App() {
       <a className="brand" href={compact ? '/compact' : '/'} onClick={event => { event.preventDefault(); navigate(compact ? '/compact' : '/'); }}>
         <span className="brand-icon"><Flame size={21} strokeWidth={2.2}/></span><span>Roast<span>My</span>Tokens</span>
       </a>
-      <nav aria-label="Navegación principal" className="nav">
-        <a href={compact ? '/compact' : '/'} aria-current={view !== '/roast' ? 'page' : undefined} onClick={event => { event.preventDefault(); navigate(compact ? '/compact' : '/'); }}><LayoutDashboard size={15}/> <span>Panel</span></a>
+      <nav aria-label="Main navigation" className="nav">
+        <a href={compact ? '/compact' : '/'} aria-current={view !== '/roast' ? 'page' : undefined} onClick={event => { event.preventDefault(); navigate(compact ? '/compact' : '/'); }}><LayoutDashboard size={15}/> <span>Dashboard</span></a>
         <a href="/roast" aria-current={view === '/roast' ? 'page' : undefined} onClick={event => { event.preventDefault(); navigate('/roast'); }}><Flame size={15}/> <span>Roast me</span></a>
       </nav>
       <div className="header-actions">
-        <label className="source-select"><i className={mode === 'demo' ? 'demo-dot' : 'local-dot'}/><select aria-label="Origen de datos" value={mode} onChange={event => setSource(event.target.value as 'demo' | 'local')}>
-          <option value="demo">Modo demo</option><option value="local">Datos locales</option>
+        <label className="source-select"><i className={mode === 'demo' ? 'demo-dot' : 'local-dot'}/><select aria-label="Data source" value={mode} onChange={event => setSource(event.target.value as 'demo' | 'local')}>
+          <option value="demo">Demo mode</option><option value="local">Local data</option>
         </select><ChevronDown size={13}/></label>
-        <button type="button" className="icon-btn settings-toggle" onClick={() => setSettings(true)} aria-label="Ajustes"><Settings2 size={18}/></button>
+        <button type="button" className="icon-btn settings-toggle" onClick={() => setSettings(true)} aria-label="Settings"><Settings2 size={18}/></button>
       </div>
     </div></header>
     <main>
       {notice && <div className="notice" role="status">{notice}</div>}
       {view === '/roast' ? <>
-        <button className="text-button back-button" type="button" onClick={() => navigate(compact ? '/compact' : '/')}><ArrowLeft size={15}/> Volver al panel</button>
-        <section className="page-heading roast-heading"><div><div className="eyebrow"><Flame size={14}/> Análisis de uso</div>
-          <h1>Roast me<span>.</span></h1><p>Consejos a partir de tu consumo observado, con el nivel de humor que elijas.</p></div></section>
+        <button className="text-button back-button" type="button" onClick={() => navigate(compact ? '/compact' : '/')}><ArrowLeft size={15}/> Back to dashboard</button>
+        <section className="page-heading roast-heading"><div><div className="eyebrow"><Flame size={14}/> Usage review</div>
+          <h1>Roast me<span>.</span></h1><p>Get practical tips based on your usage. Pick how much heat you want.</p></div></section>
         <section className="roast-controls card"><div><PeriodPicker value={roastPeriod} onChange={setRoastPeriod} roast/><span>{periods.find(item => item.id === roastPeriod)?.detail}</span></div>
-          <div className="segmented" role="group" aria-label="Tono">
-            <button type="button" aria-pressed={humor && !spicy} onClick={() => { setHumor(true); setSpicy(false); }}>Suave</button>
-            <button type="button" aria-pressed={humor && spicy} onClick={() => { setHumor(true); setSpicy(true); }}>Picante</button>
-            <button type="button" aria-pressed={!humor} onClick={() => setHumor(false)}>Solo consejos</button>
+          <div className="segmented" role="group" aria-label="Tone">
+            <button type="button" aria-pressed={humor && !spicy} onClick={() => { setHumor(true); setSpicy(false); }}>Mild</button>
+            <button type="button" aria-pressed={humor && spicy} onClick={() => { setHumor(true); setSpicy(true); }}>Spicy</button>
+            <button type="button" aria-pressed={!humor} onClick={() => setHumor(false)}>Tips only</button>
           </div></section>
-        {mode === 'demo' && <p className="demo-note"><CircleHelp size={15}/> Los resultados de la demo usan sesiones y disponibilidad simuladas.</p>}
+        {mode === 'demo' && <p className="demo-note"><CircleHelp size={15}/> The demo uses sample sessions and simulated model availability.</p>}
         {findings.length ? findings.map(finding => <article className="card finding" key={finding.id}>
-          <div className="eyebrow"><Sparkles size={14}/> {finding.model} · {finding.threads} sesiones</div>
-          <h2>{humor ? spicy ? finding.spicyPunchline : finding.punchline : 'Prueba un ajuste de razonamiento menor'}</h2>
-          <p>En el periodo seleccionado, {integer.format(finding.tokens)} tokens ({pct(finding.share * 100)} del total observado) se registraron con esfuerzo {finding.effort} en {finding.model}.</p>
-          <div className="finding-tip"><strong>Prueba esto</strong><p>{finding.advice}</p></div>
-          <div className="comparison"><div><small>Configuración observada</small><strong>{finding.effort}</strong></div><ArrowRight size={18}/><div><small>Configuración disponible</small><strong>{finding.alternative}</strong></div></div>
-          <p className="helper">Ahorro sin cuantificar · Calidad pendiente de evaluación</p>
-          <details><summary>Cómo se obtuvo este consejo <ChevronDown size={13}/></summary><p>Confianza alta en los metadatos observados. El consejo es una inferencia de la aplicación para futuras tareas sencillas. Regla {finding.id.split(':')[0]} v{finding.version} · Catálogo {finding.catalogVersion} · {finding.evidence.length} registros.</p>
+          <div className="eyebrow"><Sparkles size={14}/> {finding.model} · {finding.threads} sessions</div>
+          <h2>{humor ? spicy ? finding.spicyPunchline : finding.punchline : 'Try a lower reasoning effort'}</h2>
+          <p>{finding.model} used {integer.format(finding.tokens)} tokens at {finding.effort} effort in this period, accounting for {pct(finding.share * 100)} of the observed total.</p>
+          <div className="finding-tip"><strong>Try this</strong><p>{finding.advice}</p></div>
+          <div className="comparison"><div><small>Observed effort</small><strong>{finding.effort}</strong></div><ArrowRight size={18}/><div><small>Available alternative</small><strong>{finding.alternative}</strong></div></div>
+          <p className="helper">Savings unmeasured · Quality untested</p>
+          <details><summary>How we got this tip <ChevronDown size={13}/></summary><p>This tip uses recorded effort and the settings available in Codex. It suggests an experiment for future low-risk tasks. Rule {finding.id.split(':')[0]} v{finding.version} · Catalog {finding.catalogVersion} · {finding.evidence.length} records.</p>
             <ul>{finding.sources.map(source => <li key={source.id}><a href={source.url} target="_blank" rel="noreferrer">{new URL(source.url).hostname} · {source.id}</a></li>)}</ul></details>
-        </article>) : <div className="card empty-roast"><Flame size={25}/><h2>{roastInterval ? 'No encontramos un consejo con suficiente evidencia' : 'Inicio del ciclo no disponible'}</h2>
-          <p>{!roastInterval ? 'Selecciona otro periodo o añade una lectura con inicio de ciclo conocido.'
-            : !available.length ? 'Para comparar ajustes hace falta conocer los modelos disponibles en Codex y observar el esfuerzo de las sesiones.'
-              : 'Prueba otro periodo para revisar más observaciones.'}</p>
-          {mode === 'local' && !available.length && <button className="button secondary" onClick={() => setSettings(true)}>Revisar fuentes <ArrowRight size={16}/></button>}
+        </article>) : <div className="card empty-roast"><Flame size={25}/><h2>{roastInterval ? 'No tip with enough evidence' : 'Cycle start is unknown'}</h2>
+          <p>{!roastInterval ? 'Choose another time range or add a reading with a known cycle start.'
+            : !available.length ? 'We need recorded session effort and a list of the settings you can use in Codex before we can suggest a change.'
+              : 'Try another time range to review more usage.'}</p>
+          {mode === 'local' && !available.length && <button className="button secondary" onClick={() => setSettings(true)}>Check data sources <ArrowRight size={16}/></button>}
         </div>}
       </> : <>
-        <section className="page-heading"><div><div className="eyebrow"><Activity size={14}/> Panel de consumo</div>
-          <h1>Tu consumo<span>.</span></h1><p>Controla tu cuota y descubre dónde se van tus tokens.</p></div>
+        <section className="page-heading"><div><div className="eyebrow"><Activity size={14}/> Usage dashboard</div>
+          <h1>Your usage<span>.</span></h1><p>Track your quota and see where your tokens go.</p></div>
           <div className="page-actions">
-            <button type="button" className={'button secondary compact-toggle' + (compact ? ' selected' : '')} aria-pressed={compact} onClick={toggleCompact}><Minimize size={15}/> <span>Compacto</span></button>
-            <button type="button" className="icon-btn full-toggle" aria-label="Pantalla completa" onClick={() => {
+            <button type="button" className={'button secondary compact-toggle' + (compact ? ' selected' : '')} aria-pressed={compact} onClick={toggleCompact}><Minimize size={15}/> <span>Compact</span></button>
+            <button type="button" className="icon-btn full-toggle" aria-label="Full screen" onClick={() => {
               const action = document.fullscreenElement ? document.exitFullscreen() : fullscreenTarget.current?.requestFullscreen?.();
-              if (action) void action.catch(() => setNotice('La pantalla completa no está disponible en este navegador.'));
-              else setNotice('La pantalla completa no está disponible en este navegador.');
+              if (action) void action.catch(() => setNotice('Full screen is unavailable in this browser.'));
+              else setNotice('Full screen is unavailable in this browser.');
             }}><Maximize size={16}/></button>
             <button type="button" className="button secondary update-button" disabled={busy} onClick={() => mode === 'local' && availableCollector && (captureFiles || captureAccount)
-              ? void refresh(captureFiles, captureAccount) : setSettings(true)}><RefreshCw size={15} className={busy ? 'spinning' : undefined}/> <span>{busy ? 'Actualizando' : 'Actualizar'}</span></button>
+              ? void refresh(captureFiles, captureAccount) : setSettings(true)}><RefreshCw size={15} className={busy ? 'spinning' : undefined}/> <span>{busy ? 'Refreshing' : 'Refresh'}</span></button>
           </div>
         </section>
         <div className="dashboard-grid">
           <section className="card quota-card" aria-labelledby="quota-title">
-            <div className="card-heading"><h2 id="quota-title"><span className="section-icon"><Gauge size={17}/></span> Cuota de uso</h2>
-              {windows.length > 0 && <label className="window-select"><select aria-label="Ventana de cuota" value={quota?.window} onChange={event => setWindowChoice(event.target.value)}>
+            <div className="card-heading"><h2 id="quota-title"><span className="section-icon"><Gauge size={17}/></span> Usage quota</h2>
+              {windows.length > 0 && <label className="window-select"><select aria-label="Quota window" value={quota?.window} onChange={event => setWindowChoice(event.target.value)}>
                 {windows.map(window => <option key={window.window} value={window.window}>{windowLabel(window)}{windows.filter(other => windowLabel(other) === windowLabel(window)).length > 1 ? ' · ' + window.name : ''}</option>)}
               </select><ChevronDown size={13}/></label>}
             </div>
-            {mode === 'local' && accounts.length > 1 && <label className="window-select account-select"><select aria-label="Cuenta de cuota" value={account} onChange={event => { setAccountChoice(event.target.value); setWindowChoice(''); }}>
+            {mode === 'local' && accounts.length > 1 && <label className="window-select account-select"><select aria-label="Quota account" value={account} onChange={event => { setAccountChoice(event.target.value); setWindowChoice(''); }}>
               {accounts.map(id => <option key={id} value={id}>{displayedAccount(id)}</option>)}
             </select><ChevronDown size={13}/></label>}
             <div className="quota-main"><Ring quota={quota}/><div className="quota-meta">
               {quota ? <>
-                <div className="remaining"><span className="small-label">DISPONIBLE</span><strong>{pct(100 - quota.used)}</strong></div>
-                <div className="reset"><CalendarClock size={16}/><div><span className="small-label">RESTABLECIMIENTO</span><strong>{quota.reset ? (quota.reset > windowNow ? 'En ' + until(quota.reset, windowNow) : 'Fecha superada') : 'Desconocido'}</strong>
+                <div className="remaining"><span className="small-label">REMAINING</span><strong>{pct(100 - quota.used)}</strong></div>
+                <div className="reset"><CalendarClock size={16}/><div><span className="small-label">NEXT RESET</span><strong>{quota.reset ? (quota.reset > windowNow ? 'In ' + until(quota.reset, windowNow) : 'Reset time passed') : 'Unknown'}</strong>
                   {quota.reset && <small>{formatDate(quota.reset, zone, { weekday: 'short', day: 'numeric', month: 'short' })} · {clock(quota.reset, zone)}</small>}</div></div>
-              </> : <div><strong>Cuota no disponible</strong><p className="helper">Conecta Codex o añade una lectura.</p><button className="text-button" onClick={() => setSettings(true)} type="button">Configurar <ArrowRight size={14}/></button></div>}
+              </> : <div><strong>Quota unavailable</strong><p className="helper">Connect Codex or add a reading.</p><button className="text-button" onClick={() => setSettings(true)} type="button">Set up <ArrowRight size={14}/></button></div>}
             </div></div>
             <div className="meter-note" title={quota?.provenance === 'provider_reported' ? quota.name : undefined}>
-              <span><i className={stale ? 'warning-dot' : 'muted-dot'}/>{quota?.provenance === 'user_entered' ? 'Lectura manual' : quota?.provenance === 'provider_reported' ? 'Codex App Server' : mode === 'demo' ? 'Cuota simulada' : 'En espera de una lectura'}</span>
-              {stale ? <span className="warning-text">Lectura desactualizada</span> : quota && <span>{clock(quota.at, zone)}</span>}
+              <span><i className={stale ? 'warning-dot' : 'muted-dot'}/>{quota?.provenance === 'user_entered' ? 'Manual reading' : quota?.provenance === 'provider_reported' ? 'Codex App Server' : mode === 'demo' ? 'Simulated quota' : 'Waiting for a reading'}</span>
+              {stale ? <span className="warning-text">Outdated reading</span> : quota && <span>{clock(quota.at, zone)}</span>}
             </div>
-            {shortLimit && <p className="quota-warning">Ventana de 5 horas · {pct(shortLimit.used)} consumido</p>}
+            {shortLimit && <p className="quota-warning">5-hour window · {pct(shortLimit.used)} used</p>}
             <div className="pace"><span className="pace-icon">{pace?.adjustment != null && pace.adjustment < 0 ? <ArrowDownRight size={17}/> : <Activity size={17}/>}</span><div>
-              <strong>{pace ? pace.adjustment != null && pace.adjustment < 0 ? 'Conviene bajar el ritmo' : 'Vas con margen' : 'Ritmo hasta el reset'}</strong>
+              <strong>{pace ? pace.adjustment != null && pace.adjustment < 0 ? 'Ease off the pace' : 'Room to spare' : 'Pace until reset'}</strong>
               <p>{pace ? pace.adjustment != null && pace.adjustment < 0
-                ? `Reduce el ritmo un ${pct(-pace.adjustment * 100)} para llegar con ${decimal.format(reserve)} puntos de reserva.`
-                : `El ritmo observado deja ${decimal.format(Math.max(0, 100 - pace.projected))} puntos al restablecerse.`
-                : 'Necesitamos más datos para estimar tu ritmo.'}</p>
-              {pace && !compact && <small>{coverageHours(pace.coverage)} observadas · {pace.lowConfidence ? 'confianza baja' : 'proyección condicional'}</small>}
+                ? `Slow down by ${pct(-pace.adjustment * 100)} to keep a ${decimal.format(reserve)}-point buffer at reset.`
+                : `At your current pace, you’ll have ${decimal.format(Math.max(0, 100 - pace.projected))} points left at reset.`
+                : 'More readings are needed to estimate your pace.'}</p>
+              {pace && !compact && <small>{coverageHours(pace.coverage)} observed · {pace.lowConfidence ? 'low confidence' : 'conditional forecast'}</small>}
             </div></div>
           </section>
           <section className="card activity-card" aria-labelledby="activity-title">
-            <div className="card-heading"><h2 id="activity-title"><span className="section-icon"><BarChart3 size={17}/></span> Evolución</h2>
-              <button type="button" className="icon-btn collapse-toggle" onClick={() => setExpanded(!expanded)} aria-expanded={expanded} aria-controls="activity-content" aria-label={expanded ? 'Plegar evolución' : 'Desplegar evolución'}><ChevronDown size={17} className={expanded ? 'up' : ''}/></button>
+            <div className="card-heading"><h2 id="activity-title"><span className="section-icon"><BarChart3 size={17}/></span> Usage over time</h2>
+              <button type="button" className="icon-btn collapse-toggle" onClick={() => setExpanded(!expanded)} aria-expanded={expanded} aria-controls="activity-content" aria-label={expanded ? 'Collapse usage chart' : 'Expand usage chart'}><ChevronDown size={17} className={expanded ? 'up' : ''}/></button>
             </div>
             <PeriodPicker value={period} onChange={setPeriod}/>
-            <div className="activity-total"><strong>{volume > 0 ? formatTokens(volume) : '—'}</strong><span>tokens observados</span></div>
+            <div className="activity-total"><strong>{volume > 0 ? formatTokens(volume) : '—'}</strong><span>observed tokens</span></div>
             {expanded && <div id="activity-content"><ActivityChart key={period} buckets={buckets} quotas={segment} period={period} zone={zone} pace={pace}/></div>}
             {volume > 0 && <div className="product-activity">
-              <div className="activity-strip" aria-label="Reparto de tokens observados">
-                {activityProducts.map(([origin, count]) => <span key={origin} className={'product-' + origin} style={{ flexGrow: count }} title={`${productLabels[origin as keyof typeof productLabels]} · ${pct(count / volume * 100)} de tokens`}/>)}
+              <div className="activity-strip" aria-label="Observed token breakdown">
+                {activityProducts.map(([origin, count]) => <span key={origin} className={'product-' + origin} style={{ flexGrow: count }} title={`${productLabels[origin as keyof typeof productLabels]} · ${pct(count / volume * 100)} of tokens`}/>)}
               </div>
               <div className="product-legend">{activityProducts.map(([key]) => <span key={key}><i className={'product-' + key}/>{productLabels[key as keyof typeof productLabels]}</span>)}</div>
             </div>}
             {!expanded && <p className="helper">{sourceLabel}</p>}
           </section>
           <section className="card ranking-card" aria-labelledby="ranking-title">
-            <div className="card-heading"><h2 id="ranking-title"><span className="section-icon"><Database size={16}/></span> Principales consumos</h2>
-              <div className="segmented ranking-tabs" role="group" aria-label="Tipo de ranking">
-                <button aria-pressed={rank === 'model'} onClick={() => { setRank('model'); setOpened(null); setShowAll(false); }} type="button">Por modelo</button>
-                <button aria-pressed={rank === 'thread'} onClick={() => { setRank('thread'); setOpened(null); setShowAll(false); }} type="button">Por conversación</button>
+            <div className="card-heading"><h2 id="ranking-title"><span className="section-icon"><Database size={16}/></span> Top usage</h2>
+              <div className="segmented ranking-tabs" role="group" aria-label="Rank usage by">
+                <button aria-pressed={rank === 'model'} onClick={() => { setRank('model'); setOpened(null); setShowAll(false); }} type="button">By model</button>
+                <button aria-pressed={rank === 'thread'} onClick={() => { setRank('thread'); setOpened(null); setShowAll(false); }} type="button">By conversation</button>
               </div></div>
             <div className="ranking-caption"><span>{periods.find(item => item.id === period)?.detail} · {sourceLabel}</span>
-              <button type="button" className="text-button privacy-toggle" aria-pressed={privateMode} aria-label="Ocultar nombres de conversaciones" onClick={() => setPrivate(!privateMode)}><EyeOff size={15}/></button></div>
+              <button type="button" className="text-button privacy-toggle" aria-pressed={privateMode} aria-label="Hide conversation titles" onClick={() => setPrivate(!privateMode)}><EyeOff size={15}/></button></div>
             {rankRows.length ? <div className="ranking-list">
               {rankRows.slice(0, rankLimit).map((row, i) => <div className="rank-item" key={row.id}><button className="rank-row" type="button" aria-expanded={opened === row.id}
                 onClick={() => setOpened(opened === row.id ? null : row.id)}>
                 <span className="rank-index">{String(i + 1).padStart(2, '0')}</span>
                 <span className="rank-name"><strong>{rank === 'model' ? displayName(row.model, row.observedAt) : (showTitles ? row.title : null) || alias(row.id)}</strong>
                   <small>{[...row.origins].map(origin => productLabels[origin]).join(' · ')}</small></span>
-                <span className="rank-bar" aria-hidden="true"><i style={{ width: pct(row.tokens / rankRows[0].tokens * 100).replace(',', '.').replace(' ', '') }}/></span>
+                <span className="rank-bar" aria-hidden="true"><i style={{ width: pct(row.tokens / rankRows[0].tokens * 100) }}/></span>
                 <span className="rank-value"><strong>{formatTokens(row.tokens)}</strong><small>{pct(row.tokens / volume * 100)}</small></span><ChevronRight size={14} className={opened === row.id ? 'down' : ''}/>
               </button>
-              {opened === row.id && <div className="rank-detail"><p>{integer.format(row.tokens)} tokens en {row.count} registros del periodo.</p>
-                {rank === 'thread' && <p>Modelos · {[...row.models].map(id => displayName(id, row.observedAt)).join(', ') || 'Desconocido'}{row.parent ? ' · Agente de ' + alias(row.parent) : ''}</p>}
-                <p>Esfuerzo · {[...row.effort].map(([key, value]) => `${key} (${formatTokens(value)})`).join(', ')}</p>
-                <p>Velocidad · {[...row.speed].map(([key, value]) => `${key} (${formatTokens(value)})`).join(', ')}</p>
-                {rank === 'thread' && <button className="button secondary" onClick={() => setExclusions([...exclude, row.id])} type="button">Excluir conversación</button>}
+              {opened === row.id && <div className="rank-detail"><p>{integer.format(row.tokens)} tokens across {row.count} records in this period.</p>
+                {rank === 'thread' && <p>Models · {[...row.models].map(id => displayName(id, row.observedAt)).join(', ') || 'Unknown'}{row.parent ? ' · Agent for ' + alias(row.parent) : ''}</p>}
+                <p>Effort · {[...row.effort].map(([key, value]) => `${key} (${formatTokens(value)})`).join(', ')}</p>
+                <p>Speed · {[...row.speed].map(([key, value]) => `${key} (${formatTokens(value)})`).join(', ')}</p>
+                {rank === 'thread' && <button className="button secondary" onClick={() => setExclusions([...exclude, row.id])} type="button">Exclude conversation</button>}
               </div>}</div>)}
-            </div> : <div className="ranking-empty"><span>Sin consumos registrados en este periodo.</span>
-              {mode === 'local' && <button className="text-button" type="button" onClick={() => setSettings(true)}>Añadir datos <ArrowRight size={14}/></button>}</div>}
-            {rankRows.length > (compact ? 3 : 5) && <button className="text-button all-rows" type="button" onClick={() => setShowAll(!showAll)}>{showAll ? 'Ver resumen' : 'Ver ranking completo'} <ChevronRight size={14}/></button>}
-            {mode === 'local' && collection?.data.events.length && imported.events.length ? <p className="helper">El ranking muestra el colector. Las importaciones quedan guardadas por separado.</p> : null}
+            </div> : <div className="ranking-empty"><span>No usage recorded in this period.</span>
+              {mode === 'local' && <button className="text-button" type="button" onClick={() => setSettings(true)}>Add data <ArrowRight size={14}/></button>}</div>}
+            {rankRows.length > (compact ? 3 : 5) && <button className="text-button all-rows" type="button" onClick={() => setShowAll(!showAll)}>{showAll ? 'Show fewer' : 'Show all'} <ChevronRight size={14}/></button>}
+            {mode === 'local' && collection?.data.events.length && imported.events.length ? <p className="helper">The ranking uses collector data. Your imported files are kept separately.</p> : null}
           </section>
           <aside className="card roast-card"><div className="roast-orbit" aria-hidden="true"/><div className="roast-copy">
             <span className="roast-emblem"><Flame size={23}/></span><h2>Roast me</h2>
-            <p>Descubre cuándo ajustar el razonamiento o probar otra configuración, con evidencia de tus sesiones.</p>
-            <button className="button primary" onClick={() => navigate('/roast')} type="button">Ver mi roast <ArrowRight size={17}/></button>
+            <p>See which settings are worth trying, based on the usage your sessions actually recorded.</p>
+            <button className="button primary" onClick={() => navigate('/roast')} type="button">Roast my usage <ArrowRight size={17}/></button>
           </div></aside>
         </div>
       </>}
-      <footer><span><i className={mode === 'demo' ? 'demo-dot' : 'muted-dot'}/>{mode === 'demo' ? 'Datos simulados' : 'Modo local'}{updatedAt && mode === 'local' ? ` · Última lectura a las ${clock(updatedAt, zone)}` : ''}</span>
-        <span><Clock3 size={13}/>{zone}<span className="footer-divider">·</span> Catálogo {bundle.bundle_version}</span>
+      <footer><span><i className={mode === 'demo' ? 'demo-dot' : 'muted-dot'}/>{mode === 'demo' ? 'Simulated data' : 'Local mode'}{updatedAt && mode === 'local' ? ` · Last reading at ${clock(updatedAt, zone)}` : ''}</span>
+        <span><Clock3 size={13}/>{zone}<span className="footer-divider">·</span> Catalog {bundle.bundle_version}</span>
       </footer>
     </main>
     {settings && <Settings onClose={() => setSettings(false)} zone={zone} setZone={value => { setZone(value); savePreference('zone', value); }}

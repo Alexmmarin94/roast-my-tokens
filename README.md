@@ -1,10 +1,35 @@
 # RoastMyTokens
 
-Panel local en español para consultar cuotas, explorar actividad de Codex y sacar consejos de uso con un roast opcional.
+A local-first dashboard for Codex usage, quota, and practical advice. Add a roast when you’re in the mood for one.
 
-## Ejecutarlo en tu ordenador
+## Privacy first
 
-Necesitas Node.js 24.12 o posterior. Para la cuota y la disponibilidad de modelos, ten instalada la CLI de Codex con tu sesión habitual de ChatGPT.
+**Capture is off by default.** The app opens with synthetic data. Reading local Codex sessions and checking your account quota are separate, optional actions in **Settings → Data sources**.
+
+| Mode | What it reads | Where the data goes |
+| --- | --- | --- |
+| Browser demo | Built-in sample sessions. If you choose a file or enter a quota reading, the browser processes it on your device. | Imported metadata and manual readings stay in that browser profile. The demo has no collector and does not ask you to sign in. |
+| Local session collection | Session files under the configured Codex directory. The parser extracts timestamps, session identifiers, token counts, models, and settings. | The loopback collector writes metadata to local SQLite. The dashboard keeps a browser copy for offline use. |
+| Local account lookup | Codex quota, reset times, and model availability obtained through your existing Codex sign-in. | The Codex CLI makes the provider requests. RoastMyTokens keeps returned quota readings under a local pseudonymous identifier. |
+
+RoastMyTokens has no app telemetry. Its parser discards prompts, response text, tool output, and file paths from session logs. Roasts are local rules and templates, so generating one sends no prompts to an AI service.
+
+**You control the history.** Settings lets you hide display titles, export metadata, pause capture, and clear the app’s history. The collector prunes metadata older than 90 days at startup and when it collects data. Browser imports and readings remain until you clear them. Exports can contain usage timestamps, session IDs, and account labels you entered. Review them before sharing. [Privacy and storage details](docs/PRIVACY.md)
+
+## See it in action
+
+![RoastMyTokens dashboard in demo mode showing a weekly quota, token activity chart, usage rankings, and the roast button](docs/images/dashboard-demo.png)
+
+<details>
+<summary>See an example roast</summary>
+
+![An English RoastMyTokens recommendation showing observed effort, an available alternative, and the evidence behind the suggestion](docs/images/roast-demo.png)
+
+</details>
+
+## Run it locally
+
+Use Node.js 24.12 or later. To check a live quota and see your account’s available models, install the Codex CLI and sign in through Codex.
 
 ```sh
 npm ci
@@ -12,40 +37,51 @@ npm run build
 npm start
 ```
 
-Abre [el panel local](http://127.0.0.1:4173) o [el modo compacto](http://127.0.0.1:4173/compact). Por defecto verás una demo identificada como simulada. En **Ajustes → Origen de datos** puedes activar independientemente estas dos fuentes.
+Open the [local dashboard](http://127.0.0.1:4173) or [compact view](http://127.0.0.1:4173/compact). In **Settings → Data sources**, choose one or both sources.
 
-- **Sesiones de la carpeta de Codex.** Lee los archivos de `sessions/` y `archived_sessions/` del directorio que Codex ya usa. Los rankings muestran actividad del dispositivo y el periodo seleccionado.
-- **Cuota y modelos con la sesión de Codex.** Usa el App Server de la CLI para consultar las ventanas de la cuenta activa y las configuraciones del selector de modelos. Sigue funcionando con lecturas manuales si tu versión o cuenta no devuelve la cuota.
+- **Read sessions from the configured Codex folder** reads `sessions/` and `archived_sessions/`. The rankings show activity observed in those files during the selected period.
+- **Read quota and available models from Codex** queries the App Server using the active Codex account. Manual readings are available when the account or CLI version lacks quota support.
 
-Para indicar otra carpeta de sesiones o usar otro puerto, ejecuta `npm start -- --sessions-home "/ruta/a/tu/directorio-de-codex" --port 4174`. Esta ruta solo cambia la carpeta de registros. El App Server usa la configuración y sesión que ya tiene la CLI invocada. Puedes elegir otro binario con `--codex-bin` y guardar SQLite en otra carpeta con `--data-dir`. El valor por defecto es `.local-data/`.
+To change the sessions directory or port, use `npm start -- --sessions-home "/path/to/codex" --port 4174`. The sessions directory affects file collection. The App Server uses the selected CLI’s own sign-in and configuration. Use `--codex-bin` to select that executable and `--data-dir` to change the default SQLite directory, `.local-data/`.
 
-`npm run dev` abre el frontend en modo autónomo, sin colector. Puedes importar archivos `.jsonl` de Codex y copias `.json` de metadatos o guardar lecturas manuales. Usa el colector para archivos comprimidos `.jsonl.zst` y sesiones grandes. Los navegadores compatibles pueden instalar la aplicación desde el panel servido por `npm start`.
+The browser can import Codex `.jsonl` files and RoastMyTokens metadata `.json` exports. Use the collector for `.jsonl.zst` archives and large session files. Compatible browsers can install the app from the local dashboard.
 
-## Interpretar los datos
+## Browser demo build
 
-| Dato | Qué representa |
+The static demo can be served without the collector. It starts with sample data and still supports browser-only imports and manual readings.
+
+```sh
+npm run build:demo
+npm run preview:demo
+```
+
+Open the [demo on port 4174](http://127.0.0.1:4174). For development, `npm run dev` starts Vite in standalone mode.
+
+## Read the numbers
+
+| Metric | What it measures |
 | --- | --- |
-| Cuota | Lectura comunicada por Codex o introducida manualmente. Cada ventana tiene su propio porcentaje. |
-| Tokens observados | Entrada más salida registrada en sesiones locales. Caché y razonamiento se conservan como subconjuntos cuando constan. |
-| Ritmo | Proyección condicional tras varias lecturas continuas de un ciclo fijo. En una cuota de proveedor, confirma la semántica en Ajustes si conoces su política. |
-| Roast | Consejo a partir de esfuerzo observado y un ajuste alternativo ofrecido por el selector de Codex. Estimar ahorro o afirmar calidad equivalente requiere evidencia adicional. |
+| Quota | A provider or manual reading for one limit window. |
+| Observed tokens | Input plus output in visible sessions. Cached input and reasoning are subsets when recorded. |
+| Pace | A conditional forecast based on continuous readings from a fixed cycle. Confirm the window semantics in Settings when you know them. |
+| Roast | An experiment worth trying based on recorded effort and settings available in Codex. Individual savings and quality require separate evidence. |
 
-En modo local, al coincidir registros importados y recogidos por el colector, el ranking prioriza el colector para evitar duplicados. Las ventanas de cuota de sesiones o cuentas distintas se consultan por separado. ChatGPT y Work tienen cobertura de cuota solo si tu proveedor la incluye en el límite reportado. El desglose absoluto por producto o conversación de esos servicios requiere otra fuente. [Viabilidad y comprobación local](docs/data-feasibility.md).
+The ranking prefers collector data when both the collector and imports are available, so overlapping sessions are counted once. ChatGPT and Work appear in quota readings if the provider includes them in the reported limit. Product and conversation breakdowns for those services need a separate source. [Data coverage and local verification](docs/data-feasibility.md)
 
-## Mantener el proyecto
+## Work on the project
 
-- [Especificación de producto](docs/PRODUCT_SPEC.md)
-- [Contrato de datos](docs/data-contract.md)
-- [Actualizar tarifas, modelos y reglas](docs/UPDATING_POLICIES.md)
-- [Privacidad y controles](docs/PRIVACY.md)
+- [Product specification](docs/PRODUCT_SPEC.md)
+- [Data contract](docs/data-contract.md)
+- [Update models, rates, and rules](docs/UPDATING_POLICIES.md)
 
 ```sh
 npm run policies:check
 npm run typecheck
 npm test
 npm run build
+npm run build:demo
 npx playwright install chromium
 npm run test:browser
 ```
 
-La prueba de navegador levanta su propio colector y simula Codex con un servicio de prueba. Puedes usar Chromium instalado con `ROAST_CHROMIUM=/ruta/a/chromium npm run test:browser`.
+The browser test starts its own collector and uses a synthetic Codex service. To use an installed Chromium, run `ROAST_CHROMIUM=/path/to/chromium npm run test:browser`.

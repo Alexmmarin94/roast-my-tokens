@@ -32,7 +32,7 @@ export function Settings({
   }, []);
   const perform = (work: () => Promise<void>, success: string) => {
     setMessage('');
-    void work().then(() => setMessage(success), error => setMessage(error instanceof Error ? error.message : 'La operación no pudo completarse.'));
+    void work().then(() => setMessage(success), error => setMessage(error instanceof Error ? error.message : 'Something went wrong.'));
   };
   function exportFile() {
     const url = URL.createObjectURL(new Blob([JSON.stringify(data)], { type: 'application/json' }));
@@ -44,30 +44,30 @@ export function Settings({
     if (event.target === event.currentTarget) onClose();
   }}>
     <div className="settings-content">
-      <div className="settings-heading"><div><div className="eyebrow"><Settings2 size={14}/> Preferencias locales</div><h2>Ajustes</h2></div>
-        <button className="icon-btn" type="button" onClick={onClose} aria-label="Cerrar ajustes"><X size={20}/></button></div>
+      <div className="settings-heading"><div><div className="eyebrow"><Settings2 size={14}/> Local preferences</div><h2>Settings</h2></div>
+        <button className="icon-btn" type="button" onClick={onClose} aria-label="Close settings"><X size={20}/></button></div>
       {message && <div className="notice" role="status">{message}</div>}
-      <section><h3><Database size={16}/> Origen de datos</h3>
-        <p>{collector ? 'Colector local disponible. Activa solo las fuentes que quieras consultar.' : 'Modo autónomo. Puedes importar archivos o introducir lecturas manuales.'}</p>
+      <section><h3><Database size={16}/> Data sources</h3>
+        <p>{collector ? 'Local collector available. Enable the sources you want to use.' : 'Browser-only mode. Imports and manual readings stay in this browser.'}</p>
         {collector && <div className="toggle-group">
-          <label><input type="checkbox" checked={captureFiles} onChange={event => onCapture('files', event.target.checked)}/> Leer sesiones de la carpeta de Codex configurada</label>
-          <label><input type="checkbox" checked={captureAccount} onChange={event => onCapture('account', event.target.checked)}/> Consultar cuota y modelos con la sesión de Codex</label>
-          {allowFixed && <label><input type="checkbox" checked={fixed} onChange={event => onFixed(event.target.checked)}/> Confirmo que la ventana de cuota seleccionada es un ciclo fijo</label>}
-          <p>{scanAt ? `Sesiones revisadas a las ${clock(scanAt, zone)}${gaps ? ` · ${gaps} registros o archivos con cobertura parcial` : ''}.` : 'Sin lecturas de la carpeta.'}
-            {' '}{accountError ? 'Codex no devolvió cuota para la sesión actual.' : accountAt ? `Cuota consultada a las ${clock(accountAt, zone)}.` : 'Sin lecturas de cuenta.'}</p>
-          <button type="button" className="button secondary" onClick={onRefresh} disabled={busy || (!captureFiles && !captureAccount)}><RefreshCw size={14}/> Actualizar fuentes</button>
+          <label><input type="checkbox" checked={captureFiles} onChange={event => onCapture('files', event.target.checked)}/> Read sessions from the configured Codex folder</label>
+          <label><input type="checkbox" checked={captureAccount} onChange={event => onCapture('account', event.target.checked)}/> Read quota and available models from Codex</label>
+          {allowFixed && <label><input type="checkbox" checked={fixed} onChange={event => onFixed(event.target.checked)}/> The selected quota window resets on a fixed cycle</label>}
+          <p>{scanAt ? `Sessions checked at ${clock(scanAt, zone)}${gaps ? ` · ${gaps} records or files with partial coverage` : ''}.` : 'No folder readings yet.'}
+            {' '}{accountError ? 'Codex returned no quota for the current session.' : accountAt ? `Quota checked at ${clock(accountAt, zone)}.` : 'No account readings yet.'}</p>
+          <button type="button" className="button secondary" onClick={onRefresh} disabled={busy || (!captureFiles && !captureAccount)}><RefreshCw size={14}/> Refresh sources</button>
         </div>}
-        <div className="import-actions"><label className="button secondary file-input"><Upload size={15}/> Importar archivos <input type="file" multiple accept=".json,.jsonl" onChange={event => {
+        <div className="import-actions"><label className="button secondary file-input"><Upload size={15}/> Import files <input type="file" multiple accept=".json,.jsonl" onChange={event => {
           const files = event.target.files;
           if (!files?.length) return;
           const copy = [...files];
-          perform(() => onImport(copy), 'Importación guardada en datos locales.');
+          perform(() => onImport(copy), 'Import saved in this browser.');
           event.target.value = '';
         }}/></label>
-          <button className="button secondary" type="button" onClick={exportFile} disabled={!data.events.length && !data.quotas.length}><Download size={15}/> Exportar metadatos</button></div>
-        <p className="helper">Archivos JSONL de Codex o copias de metadatos de RoastMyTokens.</p>
+          <button className="button secondary" type="button" onClick={exportFile} disabled={!data.events.length && !data.quotas.length}><Download size={15}/> Export metadata</button></div>
+        <p className="helper">Use Codex JSONL session files or a RoastMyTokens JSON export.</p>
       </section>
-      <section><h3><PencilLine size={16}/> Añadir lectura de cuota</h3>
+      <section><h3><PencilLine size={16}/> Add a quota reading</h3>
         <form className="manual-form" onSubmit={event => {
           event.preventDefault();
           const fields = new FormData(event.currentTarget);
@@ -76,50 +76,50 @@ export function Settings({
             const reset = resetField ? Temporal.PlainDateTime.from(resetField).toZonedDateTime(zone, { disambiguation: 'reject' }).epochMilliseconds : null;
             const duration = Number(fields.get('duration')) || null;
             const at = Date.now(), used = Number(fields.get('used'));
-            if (reset != null && reset <= at) throw new Error('El restablecimiento debe estar en el futuro.');
+            if (reset != null && reset <= at) throw new Error('Choose a reset time in the future.');
             const fixed = fields.has('fixed') && duration != null && reset != null;
-            const account = 'manual:' + (String(fields.get('account')).trim() || 'Cuenta manual');
-            await onManual({ id: crypto.randomUUID(), at, account, window: `manual:${duration}`, name: 'Lectura manual',
+            const account = 'manual:' + (String(fields.get('account')).trim() || 'default');
+            await onManual({ id: crypto.randomUUID(), at, account, window: `manual:${duration}`, name: 'Manual reading',
               duration, used, reset, start: fixed ? reset - duration * 60_000 : null, semantics: fixed ? 'fixed' : 'unknown', provenance: 'user_entered' });
-          }, 'Lectura manual guardada.');
+          }, 'Manual reading saved.');
         }}>
-          <label>Cuenta <input name="account" placeholder="Cuenta manual" maxLength={70}/></label>
-          <label>Consumido (%) <input name="used" type="number" step="any" min="0" max="100" placeholder="64" required/></label>
-          <label>Ventana <select name="duration"><option value="10080">Semanal</option><option value="300">5 horas</option><option value="43200">30 días</option><option value="">Desconocida</option></select></label>
-          <label>Restablecimiento ({zone}) <input name="reset" type="datetime-local"/></label>
-          <label className="wide"><input name="fixed" type="checkbox"/> Sé que es un ciclo fijo con esa duración</label>
-          <button className="button secondary" type="submit">Guardar lectura</button>
+          <label>Account <input name="account" placeholder="Manual account" maxLength={70}/></label>
+          <label>Quota used (%) <input name="used" type="number" step="any" min="0" max="100" placeholder="64" required/></label>
+          <label>Window <select name="duration"><option value="10080">Weekly</option><option value="300">5 hours</option><option value="43200">30 days</option><option value="">Unknown</option></select></label>
+          <label>Reset time ({zone}) <input name="reset" type="datetime-local"/></label>
+          <label className="wide"><input name="fixed" type="checkbox"/> This is a fixed cycle of the selected length</label>
+          <button className="button secondary" type="submit">Save reading</button>
         </form>
       </section>
-      <section><h3><EyeOff size={16}/> Visualización y privacidad</h3>
+      <section><h3><EyeOff size={16}/> Display and privacy</h3>
         <div className="manual-form">
-          <label>Zona horaria <input key={zone} defaultValue={zone} onBlur={event => {
+          <label>Time zone <input key={zone} defaultValue={zone} onBlur={event => {
             const candidate = event.target.value.trim();
-            try { new Intl.DateTimeFormat('es', { timeZone: candidate }); setZone(candidate); }
-            catch { event.target.value = zone; setMessage('Introduce una zona horaria IANA válida.'); }
+            try { new Intl.DateTimeFormat('en-US', { timeZone: candidate }); setZone(candidate); }
+            catch { event.target.value = zone; setMessage('Enter a valid IANA time zone.'); }
           }} /></label>
-          <label>Reserva (puntos de cuota) <input type="number" min="0" max="100" value={reserve} onChange={event => onReserve(Math.max(0, Math.min(100, Number(event.target.value))))}/></label>
-          <label>Tema <select value={theme} onChange={event => onTheme(event.target.value === 'light' ? 'light' : 'dark')}>
-            <option value="dark">Oscuro</option><option value="light">Claro</option></select></label>
-          <label className="wide"><input type="checkbox" checked={privateMode} onChange={event => onPrivacy(event.target.checked)}/> Ocultar nombres de conversaciones</label>
+          <label>Buffer (quota points) <input type="number" min="0" max="100" value={reserve} onChange={event => onReserve(Math.max(0, Math.min(100, Number(event.target.value))))}/></label>
+          <label>Theme <select value={theme} onChange={event => onTheme(event.target.value === 'light' ? 'light' : 'dark')}>
+            <option value="dark">Dark</option><option value="light">Light</option></select></label>
+          <label className="wide"><input type="checkbox" checked={privateMode} onChange={event => onPrivacy(event.target.checked)}/> Hide conversation titles</label>
         </div>
-        {exclusions > 0 && <button className="button secondary" type="button" onClick={onRestore}>Restaurar conversaciones excluidas ({exclusions})</button>}
+        {exclusions > 0 && <button className="button secondary" type="button" onClick={onRestore}>Restore excluded conversations ({exclusions})</button>}
       </section>
-      <section><h3><FolderOpen size={16}/> Catálogo de modelos y reglas</h3>
-        <p>Versión activa {policyVersion} · incluye fuentes, condiciones y vigencias.</p>
-        <div className="import-actions"><label className="button secondary file-input"><Upload size={15}/> Cargar catálogo JSON <input type="file" accept=".json" onChange={event => {
+      <section><h3><FolderOpen size={16}/> Model and rules catalog</h3>
+        <p>Active version {policyVersion} · Source references, eligibility, and effective dates.</p>
+        <div className="import-actions"><label className="button secondary file-input"><Upload size={15}/> Import catalog JSON <input type="file" accept=".json" onChange={event => {
           const file = event.target.files?.[0];
-          if (file) perform(() => onCatalog(file), 'Catálogo validado y aplicado.');
+          if (file) perform(() => onCatalog(file), 'Catalog validated and applied.');
           event.target.value = '';
         }}/></label>
-          {previousVersion && previousVersion !== policyVersion && <button className="button secondary" onClick={() => perform(async () => onCatalogRevert(), 'Versión anterior restaurada.')} type="button">Volver a {previousVersion}</button>}
-          {policyVersion !== catalog.bundle_version && <button className="button secondary" onClick={() => perform(() => onCatalog(null), 'Catálogo incluido restaurado.')} type="button">Restaurar incluido</button>}</div>
+          {previousVersion && previousVersion !== policyVersion && <button className="button secondary" onClick={() => perform(async () => onCatalogRevert(), 'Previous version restored.')} type="button">Revert to {previousVersion}</button>}
+          {policyVersion !== catalog.bundle_version && <button className="button secondary" onClick={() => perform(() => onCatalog(null), 'Bundled catalog restored.')} type="button">Restore bundled catalog</button>}</div>
       </section>
-      <section><h3>Borrar datos de RoastMyTokens</h3><p>Elimina el historial de esta aplicación y pausa la recogida.</p>
+      <section><h3>Clear RoastMyTokens data</h3><p>Clear this app’s history and pause collection.</p>
         {confirmClear ? <div className="import-actions"><button className="button danger" disabled={busy} type="button" onClick={() => {
-          perform(async () => { await onClear(); setConfirmClear(false); }, 'Historial eliminado.');
-        }}>Confirmar borrado</button><button type="button" className="button secondary" onClick={() => setConfirmClear(false)}>Cancelar</button></div>
-          : <button className="button secondary" type="button" onClick={() => setConfirmClear(true)}>Borrar historial</button>}
+          perform(async () => { await onClear(); setConfirmClear(false); }, 'History cleared.');
+        }}>Confirm deletion</button><button type="button" className="button secondary" onClick={() => setConfirmClear(false)}>Cancel</button></div>
+          : <button className="button secondary" type="button" onClick={() => setConfirmClear(true)}>Clear history</button>}
       </section>
     </div>
   </dialog>;

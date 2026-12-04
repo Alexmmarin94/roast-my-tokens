@@ -7,6 +7,7 @@ import { mkdtemp, mkdir, writeFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { chromium } from 'playwright';
+import { preview } from 'vite';
 import { rolloutFixtures } from '../fixtures/synthetic/contracts.ts';
 
 async function localPort() {
@@ -59,9 +60,9 @@ test('production dashboard works across viewports with local and offline data', 
         if (message.type() === 'error' && message.text().includes('violates the following Content Security Policy')) errors.push(message.text());
       });
       await page.goto(url + '/compact');
-      await page.getByRole('heading', { name: 'Tu consumo.' }).waitFor();
-      await page.getByRole('button', { name: 'Desplegar evolución' }).waitFor();
-      const roastButton = page.getByRole('button', { name: 'Ver mi roast' });
+      await page.getByRole('heading', { name: 'Your usage.' }).waitFor();
+      await page.getByRole('button', { name: 'Expand usage chart' }).waitFor();
+      const roastButton = page.getByRole('button', { name: 'Roast my usage' });
       const button = await roastButton.boundingBox();
       assert.ok(button && button.y + button.height < 600);
       const cookie = (await context.cookies()).find(item => item.name.startsWith('rmt_'));
@@ -69,56 +70,56 @@ test('production dashboard works across viewports with local and offline data', 
       assert.equal((await fetch(url + '/api/clear', { method: 'POST', headers: {
         Cookie: `${cookie.name}=${cookie.value}`, Origin: 'https://stranger.example.test',
       } })).status, 403);
-      await page.getByRole('button', { name: '30 días', exact: true }).click();
-      await page.getByRole('button', { name: 'Por conversación' }).click();
-      await page.getByRole('button', { name: 'Ocultar nombres de conversaciones' }).click();
-      assert.ok(!(await page.locator('.ranking-list').innerText()).includes('Migración de la API'));
+      await page.getByRole('button', { name: '30 days', exact: true }).click();
+      await page.getByRole('button', { name: 'By conversation' }).click();
+      await page.getByRole('button', { name: 'Hide conversation titles' }).click();
+      assert.ok(!(await page.locator('.ranking-list').innerText()).includes('API migration'));
       await roastButton.click();
       await page.getByRole('heading', { name: 'Roast me.' }).waitFor();
-      await page.getByRole('button', { name: 'Picante' }).click();
-      if (Date.now() >= Date.parse('2026-12-04T00:00:00Z')) await page.getByRole('heading', { name: /El turbo se ha empadronado/ }).waitFor();
-      await page.getByRole('button', { name: 'Volver al panel' }).click();
+      await page.getByRole('button', { name: 'Spicy' }).click();
+      if (Date.now() >= Date.parse('2026-12-04T00:00:00Z')) await page.getByRole('heading', { name: /High effort was supposed to visit/ }).waitFor();
+      await page.getByRole('button', { name: 'Back to dashboard' }).click();
 
-      await page.getByRole('button', { name: 'Ajustes', exact: true }).click();
+      await page.getByRole('button', { name: 'Settings', exact: true }).click();
       const settings = page.getByRole('dialog');
       await settings.locator('input[accept=".json,.jsonl"]').setInputFiles(file);
-      await settings.getByText('Importación guardada en datos locales.').waitFor();
+      await settings.getByText('Import saved in this browser.').waitFor();
       await settings.locator('input[name="used"]').fill('32');
-      await settings.getByRole('button', { name: 'Guardar lectura' }).click();
-      await settings.getByText('Lectura manual guardada.').waitFor();
-      await settings.getByRole('button', { name: 'Cerrar ajustes' }).click();
-      await page.getByLabel('32 % consumido').waitFor();
+      await settings.getByRole('button', { name: 'Save reading' }).click();
+      await settings.getByText('Manual reading saved.').waitFor();
+      await settings.getByRole('button', { name: 'Close settings' }).click();
+      await page.getByLabel('32% used').waitFor();
       await page.reload();
-      await page.getByLabel('32 % consumido').waitFor();
-      await page.getByRole('button', { name: 'Ajustes', exact: true }).click();
-      await settings.getByLabel('Leer sesiones de la carpeta de Codex configurada').check();
-      await settings.getByLabel('Consultar cuota y modelos con la sesión de Codex').check();
-      await settings.getByText(/Cuota consultada a las/).waitFor();
-      await settings.getByText(/Sesiones revisadas a las/).waitFor();
-      await settings.getByRole('button', { name: 'Cerrar ajustes' }).click();
-      await page.getByRole('combobox', { name: 'Cuenta de cuota' }).selectOption({ label: await page.getByRole('combobox', { name: 'Cuenta de cuota' })
-        .locator('option').filter({ hasText: 'Cuenta Codex' }).innerText() });
-      await page.getByLabel('58 % consumido').waitFor();
+      await page.getByLabel('32% used').waitFor();
+      await page.getByRole('button', { name: 'Settings', exact: true }).click();
+      await settings.getByLabel('Read sessions from the configured Codex folder').check();
+      await settings.getByLabel('Read quota and available models from Codex').check();
+      await settings.getByText(/Quota checked at/).waitFor();
+      await settings.getByText(/Sessions checked at/).waitFor();
+      await settings.getByRole('button', { name: 'Close settings' }).click();
+      await page.getByRole('combobox', { name: 'Quota account' }).selectOption({ label: await page.getByRole('combobox', { name: 'Quota account' })
+        .locator('option').filter({ hasText: 'Codex account' }).innerText() });
+      await page.getByLabel('58% used').waitFor();
       assert.ok((await page.locator('.ranking-list').innerText()).includes('GPT-6.2 Astra'));
       if (Date.now() >= Date.parse('2026-12-04T00:00:00Z')) {
-        await page.getByRole('button', { name: 'Ver mi roast' }).click();
-        await page.getByText(/3 sesiones/).waitFor();
-        await page.getByText('Ahorro sin cuantificar', { exact: false }).waitFor();
-        await page.getByRole('button', { name: 'Volver al panel' }).click();
+        await page.getByRole('button', { name: 'Roast my usage' }).click();
+        await page.getByText(/3 sessions/).waitFor();
+        await page.getByText('Savings unmeasured', { exact: false }).waitFor();
+        await page.getByRole('button', { name: 'Back to dashboard' }).click();
       }
       await page.evaluate(async () => { await navigator.serviceWorker.ready; });
       await context.setOffline(true);
       await page.reload();
-      await page.getByRole('heading', { name: 'Tu consumo.' }).waitFor();
-      await page.getByText('Lectura desactualizada').waitFor();
+      await page.getByRole('heading', { name: 'Your usage.' }).waitFor();
+      await page.getByText('Outdated reading').waitFor();
       await context.setOffline(false);
-      await page.getByRole('button', { name: 'Ajustes', exact: true }).click();
-      await settings.getByText(/Colector local disponible/).waitFor();
-      await settings.getByRole('button', { name: 'Borrar historial' }).click();
-      await settings.getByRole('button', { name: 'Confirmar borrado' }).click();
-      await settings.getByText('Historial eliminado.').waitFor();
-      await settings.getByRole('button', { name: 'Cerrar ajustes' }).click();
-      await page.getByText('Cuota no disponible', { exact: true }).waitFor();
+      await page.getByRole('button', { name: 'Settings', exact: true }).click();
+      await settings.getByText(/Local collector available/).waitFor();
+      await settings.getByRole('button', { name: 'Clear history' }).click();
+      await settings.getByRole('button', { name: 'Confirm deletion' }).click();
+      await settings.getByText('History cleared.').waitFor();
+      await settings.getByRole('button', { name: 'Close settings' }).click();
+      await page.getByText('Quota unavailable', { exact: true }).waitFor();
       for (const [width, height] of [[1440, 900], [600, 1024], [480, 600], [390, 844]]) {
         await page.setViewportSize({ width, height });
         assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), `Horizontal overflow at ${width} × ${height}`);
@@ -127,4 +128,47 @@ test('production dashboard works across viewports with local and offline data', 
       await context.close();
     } finally { await browser.close(); }
   } finally { child.kill(); await ended; await rm(directory, { recursive: true, force: true }); }
+});
+
+test('browser demo handles imports without collector or third-party requests', { timeout: 30_000 }, async () => {
+  const port = await localPort();
+  const origin = `http://127.0.0.1:${port}`;
+  const server = await preview({
+    mode: 'browser-demo', build: { outDir: resolve('dist-demo') },
+    preview: { host: '127.0.0.1', port, strictPort: true },
+  });
+  try {
+    const browser = await chromium.launch({ executablePath: process.env.ROAST_CHROMIUM || undefined, args: ['--no-sandbox'] });
+    try {
+      const page = await browser.newPage();
+      const requests: string[] = [];
+      const date = new Date('2026-12-04T20:24:00Z');
+      page.on('request', request => requests.push(request.url()));
+      await page.clock.setFixedTime(date);
+      await page.goto(origin);
+      assert.equal(await page.locator('html').getAttribute('lang'), 'en');
+      await page.getByRole('button', { name: 'Roast my usage' }).click();
+      await page.getByRole('heading', { name: 'You and High Effort are on a first-name basis.' }).waitFor();
+      await page.getByRole('button', { name: 'Tips only' }).click();
+      await page.getByRole('heading', { name: 'Try a lower reasoning effort' }).waitFor();
+      await page.getByRole('button', { name: 'Settings', exact: true }).click();
+      const dialog = page.getByRole('dialog');
+      await dialog.getByText('Browser-only mode. Imports and manual readings stay in this browser.').waitFor();
+      assert.equal(await dialog.getByLabel('Read quota and available models from Codex').count(), 0);
+      await dialog.locator('input[accept=".json,.jsonl"]').setInputFiles({
+        name: 'synthetic-session.jsonl', mimeType: 'application/jsonl',
+        buffer: Buffer.from(rolloutFixtures(+date - 10_000).text()),
+      });
+      await dialog.getByText('Import saved in this browser.').waitFor();
+      await dialog.getByRole('button', { name: 'Close settings' }).click();
+      await page.getByRole('button', { name: 'Back to dashboard' }).click();
+      await page.getByText('Last 7 days · Imported metadata').waitFor();
+      assert.ok(requests.length > 0);
+      for (const request of requests) {
+        const url = new URL(request);
+        assert.equal(url.origin, origin);
+        assert.ok(!url.pathname.startsWith('/api/'));
+      }
+    } finally { await browser.close(); }
+  } finally { await server.close(); }
 });

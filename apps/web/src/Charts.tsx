@@ -13,7 +13,7 @@ export function ActivityChart({ buckets, quotas, period, zone, pace }: {
   const gradient = useId();
   const quotaMode = period === 'cycle' && quotas.length > 0;
   const hasData = quotaMode || buckets.some(bucket => bucket.value != null);
-  if (!hasData) return <div className="chart-empty"><BarChart3 size={25} /><span>Sin observaciones en este periodo</span></div>;
+  if (!hasData) return <div className="chart-empty"><BarChart3 size={25} /><span>No observations in this period</span></div>;
   const selected = picked != null ? buckets[picked] : null;
   const maximum = Math.max(...buckets.map(bucket => bucket.value ?? 0), 1);
   const step = Math.pow(10, Math.floor(Math.log10(maximum)));
@@ -33,7 +33,7 @@ export function ActivityChart({ buckets, quotas, period, zone, pace }: {
     || (index % Math.ceil(buckets.length / 5) === 0 && index < buckets.length - 2));
   return <div className="chart" onMouseLeave={() => setPicked(null)}>
     <div className="chart-caption"><span>{quotaMode ? 'Quota over time' : 'Tokens over time'}</span>
-      {selected && !quotaMode && <span className="chart-value">{stamp(selected.start)} · {selected.value == null ? 'Sin lectura' : integer.format(selected.value) + ' tokens'}</span>}</div>
+      {selected && !quotaMode && <span className="chart-value">{stamp(selected.start)} · {selected.value == null ? 'No reading' : integer.format(selected.value) + ' tokens'}</span>}</div>
     <div className="plot">
       <div className="chart-axis" aria-hidden="true">{ticks.map(tick => <span key={tick}>{quotaMode ? pct(top * tick) : formatTokens(top * tick)}</span>)}</div>
       <div className="chart-body">
@@ -62,11 +62,11 @@ export function ActivityChart({ buckets, quotas, period, zone, pace }: {
         </div>
       </div>
     </div>
-    <details className="chart-table"><summary>Ver datos <ChevronDown size={12}/></summary><table>
+    <details className="chart-table"><summary>View data <ChevronDown size={12}/></summary><table>
       <caption>{quotaMode ? 'Quota snapshots' : 'Token buckets'}</caption>
-      <thead><tr><th>Momento</th><th>{quotaMode ? 'Cuota consumida' : 'Tokens observados'}</th></tr></thead>
+      <thead><tr><th>Time</th><th>{quotaMode ? 'Quota used' : 'Observed tokens'}</th></tr></thead>
       <tbody>{quotaMode ? quotas.map(quota => <tr key={quota.id}><td>{stamp(quota.at)} · {clock(quota.at, zone)}</td><td>{pct(quota.used)}</td></tr>)
-        : buckets.map(bucket => <tr key={bucket.start}><td>{stamp(bucket.start)}</td><td>{bucket.value == null ? 'Sin lectura' : integer.format(bucket.value)}</td></tr>)}</tbody>
+        : buckets.map(bucket => <tr key={bucket.start}><td>{stamp(bucket.start)}</td><td>{bucket.value == null ? 'No reading' : integer.format(bucket.value)}</td></tr>)}</tbody>
     </table></details>
   </div>;
 }

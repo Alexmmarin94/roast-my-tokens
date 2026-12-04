@@ -7,12 +7,12 @@ export const demoAvailability: Availability[] = [
   { id: 'gpt-6.1-terra', name: 'GPT-6.1 Terra', efforts: ['low', 'medium', 'high'] },
 ];
 const sessions = [
-  ['gpt-6.2-astra', 'Migración de la API', 'codex', 160, 'high'],
-  ['gpt-6.2-astra', 'Revisión de la autenticación', 'codex', 103, 'high'],
-  ['gpt-6.2-sol', 'Limpieza de componentes', 'work', 95, 'medium'],
-  ['gpt-6.1-terra', 'Notas de la semana', 'chat', 52, 'low'],
-  ['gpt-6.2-astra', 'Comparar dos implementaciones', 'agents', 53, 'xhigh'],
-  ['gpt-6.2-sol', 'Documentación del proyecto', 'codex', 56, 'medium'],
+  ['gpt-6.2-astra', 'API migration', 'codex', 160, 'high'],
+  ['gpt-6.2-astra', 'Authentication review', 'codex', 103, 'high'],
+  ['gpt-6.2-sol', 'Component cleanup', 'work', 95, 'medium'],
+  ['gpt-6.1-terra', 'Weekly notes', 'chat', 52, 'low'],
+  ['gpt-6.2-astra', 'Compare two implementations', 'agents', 53, 'xhigh'],
+  ['gpt-6.2-sol', 'Project documentation', 'codex', 56, 'medium'],
 ] as const;
 
 export function demoData(now: number, zone: string): Dataset {
@@ -21,10 +21,10 @@ export function demoData(now: number, zone: string): Dataset {
   const cycleStart = weeklyReset - 7 * DAY;
   const quotas: Quota[] = Array.from({ length: 241 }, (_, i) => ({
     id: 'demo-week-' + i, at: now - (240 - i) * 5 * 60_000, account: 'demo', window: 'weekly',
-    name: 'Límite semanal', used: 64 - (240 - i) * 0.1, duration: 10080, reset: Math.round(weeklyReset), start: Math.round(cycleStart),
+    name: 'Weekly limit', used: 64 - (240 - i) * 0.1, duration: 10080, reset: Math.round(weeklyReset), start: Math.round(cycleStart),
     provenance: 'synthetic', semantics: 'fixed',
   }));
-  quotas.push({ ...quotas.at(-1)!, id: 'demo-short', window: 'short', name: 'Ventana de 5 horas',
+  quotas.push({ ...quotas.at(-1)!, id: 'demo-short', window: 'short', name: '5-hour window',
     used: 42, duration: 300, reset: now + 2 * HOUR, start: now - 3 * HOUR });
   const multipliers = [0.78, 1.08, 0.62, 1.29, 0.94, 1.48, 0.88, 1.14, 0.54, 1.12, 0.45, 0.9];
   const events: UsageEvent[] = Array.from({ length: 30 }, (_, day) => sessions.map(([model, title, origin, weight, effort], index): UsageEvent => {

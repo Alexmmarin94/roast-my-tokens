@@ -2,7 +2,7 @@
 
 Implement the product described in docs/PRODUCT_SPEC.md through working, tested slices.
 Keep domain analytics independent from UI and source adapters.
-Use English for code comments, logs, chart titles, and test descriptions.
+Use English throughout the repository and product, including documentation, UI copy, recommendations, humor, demo data, comments, logs, and tests. Write jokes that sound natural in English and match the strength of the evidence.
 Treat quota, credits, billed currency, and API-equivalent estimates as distinct units.
 Use unknown values for unavailable measurements, account access, tariff validity, and untested quality equivalence.
 Keep provider facts and model policies in validated versioned configuration with sources.

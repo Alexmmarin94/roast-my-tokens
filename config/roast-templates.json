@@ -1,0 +1,41 @@
+[
+  {
+    "id": "scientific_committee",
+    "version": "1.1.0",
+    "status": "draft",
+    "source_ids": [],
+    "verified_at": "2026-12-04",
+    "effective_from": null,
+    "effective_to": null,
+    "scope": "Humor applied only after a supported recommendation has been produced.",
+    "punchline": "That’s a lot of horsepower for {safe_task_summary}.",
+    "fallback_without_quality_evaluation": "Try {available_alternative} on a similar task and check the result against your requirements. We haven’t tested the two settings side by side."
+  },
+  {
+    "id": "rocket_elevator",
+    "version": "1.1.0",
+    "status": "draft",
+    "source_ids": [],
+    "verified_at": "2026-12-04",
+    "effective_from": null,
+    "effective_to": null,
+    "scope": "Humor applied only after billing applicability and latency context are checked.",
+    "punchline": "That job took the express lane all the way to the next exit.",
+    "fallback_without_quality_evaluation": "Try Standard when latency is flexible. The rate comparison assumes the same token volume. Output quality has yet to be tested."
+  },
+  {
+    "id": "reasoning_default",
+    "version": "1.1.0",
+    "status": "active",
+    "source_ids": [
+      "S12"
+    ],
+    "verified_at": "2026-12-04",
+    "effective_from": "2026-12-04",
+    "effective_to": null,
+    "scope": "Humor for an observed concentration of high reasoning settings.",
+    "punchline": "You and High Effort are on a first-name basis.",
+    "spicy_punchline": "High effort was supposed to visit. Now it’s on the lease.",
+    "fallback_without_quality_evaluation": "Try {available_alternative} the next time the task is straightforward and easy to check. Save higher effort for work that calls for it. We haven’t measured the savings or tested the quality of the alternative."
+  }
+]

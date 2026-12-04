@@ -49,5 +49,13 @@ export function importMetadata(input: unknown): Dataset {
   if (data.events.some(event => event.provenance === 'synthetic') || data.quotas.some(quota => quota.provenance === 'synthetic')) {
     throw new Error('Demo snapshots belong to demo mode.');
   }
-  return { ...data, events: data.events.map(({ title: _title, ...event }) => event) };
+  return {
+    ...data,
+    events: data.events.map(({ title: _title, ...event }) => event),
+    quotas: data.quotas.map(reading => reading.provenance === 'user_entered' ? {
+      ...reading,
+      name: 'Manual reading',
+      account: reading.account === 'manual:Cuenta manual' ? 'manual:default' : reading.account,
+    } : reading),
+  };
 }

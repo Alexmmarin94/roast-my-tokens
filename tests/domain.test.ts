@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { calculatePace, DAY, estimatePace, HOUR, latestWindows, periodInterval, quotaSegment, rankings, tokenBuckets, within } from '../packages/domain/analytics.ts';
 import { catalog, tariffScenario, validateCatalog } from '../packages/policies/catalog.ts';
 import { findRoasts } from '../packages/domain/roast.ts';
-import { totalTokens } from '../packages/domain/data.ts';
+import { importMetadata, totalTokens } from '../packages/domain/data.ts';
 import { demoAvailability, demoData } from '../fixtures/synthetic/demo.ts';
 import { quotaFixture, when } from '../fixtures/synthetic/contracts.ts';
 
@@ -93,4 +93,30 @@ test('tariff guards reject unknown validity, billing and components', () => {
   assert.equal(tariffScenario(validated, { ...input, tokens: { ...input.tokens, cached: null } }), null);
   updated.rate_cards.push({ ...card, version: '2.0.0' });
   assert.throws(() => validateCatalog(updated), /Overlapping rates/);
+});
+
+test('legacy catalog exports keep their policy records and use English roast copy', () => {
+  const { roast_templates: templates, ...bundle } = structuredClone(catalog);
+  const legacyTemplates = templates.map(template => ({
+    ...template, punchline: 'Legacy fixture copy', fallback_without_quality_evaluation: 'Legacy fixture advice',
+  }));
+  const old = { ...bundle, schema_version: '1.0.0', roast_templates_es: legacyTemplates };
+  const migrated = validateCatalog(old);
+  assert.equal(migrated.schema_version, '2.0.0');
+  assert.deepEqual(migrated.recommendation_rules, catalog.recommendation_rules);
+  assert.deepEqual(migrated.rate_cards, catalog.rate_cards);
+  assert.deepEqual(migrated.roast_templates, templates);
+  assert.throws(() => validateCatalog({
+    ...old, roast_templates_es: [...legacyTemplates, { ...legacyTemplates[0], id: 'custom-template' }],
+  }), /Review custom templates in English/);
+});
+
+test('older manual quota readings keep their IDs and merge with the English default account', () => {
+  const old = quotaFixture({ account: 'manual:Cuenta manual', name: 'Previous manual reading' });
+  const explicit = quotaFixture({ id: 'named', account: 'manual:Personal profile' });
+  const { quotas } = importMetadata({ version: 1, events: [], quotas: [old, explicit] });
+  assert.equal(quotas[0].id, old.id);
+  assert.equal(quotas[0].account, 'manual:default');
+  assert.equal(quotas[0].name, 'Manual reading');
+  assert.equal(quotas[1].account, explicit.account);
 });

@@ -5,7 +5,7 @@ import credits from '../../config/rate-cards.json' with { type: 'json' };
 import api from '../../config/api-rate-cards.json' with { type: 'json' };
 import quotas from '../../config/quota-policies.json' with { type: 'json' };
 import recommendations from '../../config/recommendation-rules.json' with { type: 'json' };
-import templates from '../../config/roast-templates.es.json' with { type: 'json' };
+import templates from '../../config/roast-templates.json' with { type: 'json' };
 import sources from '../../config/sources.json' with { type: 'json' };
 
 const id = z.string().regex(/^[A-Za-z0-9._-]+$/);
@@ -42,7 +42,7 @@ const rule = record.extend({
 });
 const template = record.extend({ punchline: z.string(), spicy_punchline: z.string().optional(), fallback_without_quality_evaluation: z.string() });
 const bundleSchema = z.object({
-  schema_version: z.literal('1.0.0'), bundle_id: id, bundle_version: version,
+  schema_version: z.literal('2.0.0'), bundle_id: id, bundle_version: version,
   app_defaults: z.object({
     timezone: z.string(), reserve_percentage_points: z.number().min(0).max(100),
     stale_after_seconds: z.number().positive(), pace_lookback_hours: z.number().positive(),
@@ -56,20 +56,40 @@ const bundleSchema = z.object({
     shared_pool_members: z.array(id).nullable(), window_semantics: z.string().nullable(), window_duration_seconds: z.number().positive().nullable(),
     reset_at: z.iso.datetime().nullable(), allowance_capacity: z.number().positive().nullable(), model_weights: z.null(),
   })),
-  recommendation_rules: z.array(rule), roast_templates_es: z.array(template),
+  recommendation_rules: z.array(rule), roast_templates: z.array(template),
   sources: z.array(z.object({ id, url: z.url({ protocol: /^https$/ }), verified_at: date, scope: z.string().min(1) })),
 }).strict();
 
+const legacyBundleSchema = bundleSchema.omit({ schema_version: true, roast_templates: true }).extend({
+  schema_version: z.literal('1.0.0'), roast_templates_es: z.array(template),
+});
+
 export type Catalog = z.infer<typeof bundleSchema>;
+
+function parseBundle(input: unknown): Catalog {
+  if (!input || typeof input !== 'object' || !('schema_version' in input) || input.schema_version !== '1.0.0') {
+    return bundleSchema.parse(input);
+  }
+  const { roast_templates_es: previous, ...legacy } = legacyBundleSchema.parse(input);
+  const english = previous.map(({ spicy_punchline: _previousSpicy, ...entry }) => {
+    const current = templates.find(template => template.id === entry.id);
+    if (!current) throw new Error('Review custom templates in English before importing a legacy catalog.');
+    return { ...entry, punchline: current.punchline,
+      ...(current.spicy_punchline ? { spicy_punchline: current.spicy_punchline } : {}),
+      fallback_without_quality_evaluation: current.fallback_without_quality_evaluation };
+  });
+  return bundleSchema.parse({ ...legacy, schema_version: '2.0.0', roast_templates: english });
+}
+
 function checkUnique<T>(rows: T[], key: (row: T) => string) {
   if (new Set(rows.map(key)).size !== rows.length) throw new Error('Duplicate policy identifiers or versions.');
 }
 
 export function validateCatalog(input: unknown): Catalog {
-  const bundle = bundleSchema.parse(input);
+  const bundle = parseBundle(input);
   new Intl.DateTimeFormat('en', { timeZone: bundle.app_defaults.timezone });
   checkUnique(bundle.sources, (source) => source.id);
-  for (const group of [bundle.models, bundle.rate_cards, bundle.api_rate_cards, bundle.quota_policies, bundle.recommendation_rules, bundle.roast_templates_es]) {
+  for (const group of [bundle.models, bundle.rate_cards, bundle.api_rate_cards, bundle.quota_policies, bundle.recommendation_rules, bundle.roast_templates]) {
     checkUnique(group as z.infer<typeof record>[], (entry) => entry.id + '/' + entry.version);
     for (const entry of group) {
       if (entry.source_ids.some((source) => !bundle.sources.some(item => item.id === source))) throw new Error('Unknown policy source.');
@@ -78,7 +98,7 @@ export function validateCatalog(input: unknown): Catalog {
     }
   }
   for (const candidate of bundle.recommendation_rules) {
-    if (!bundle.roast_templates_es.some(item => item.id === candidate.roast_template_id)) throw new Error('Unknown roast template.');
+    if (!bundle.roast_templates.some(item => item.id === candidate.roast_template_id)) throw new Error('Unknown roast template.');
     if (candidate.status === 'active' && (candidate.alternative_strategy !== 'same_model_lower_effort_for_low_risk_tasks'
       || !candidate.minimum_sessions || candidate.minimum_token_share == null || !candidate.high_efforts || !candidate.alternative_efforts
       || candidate.alternative_efforts.some(effort => candidate.high_efforts?.includes(effort))
@@ -107,11 +127,11 @@ export function validateCatalog(input: unknown): Catalog {
 
 export const catalog = validateCatalog({
   ...manifest, models, rate_cards: credits, api_rate_cards: api, quota_policies: quotas,
-  recommendation_rules: recommendations, roast_templates_es: templates, sources,
+  recommendation_rules: recommendations, roast_templates: templates, sources,
 });
 
 export function modelName(bundle: Catalog, id: string | null, observedAt: number, fallback?: string) {
-  if (!id) return 'Modelo desconocido';
+  if (!id) return 'Unknown model';
   const date = new Date(observedAt).toISOString().slice(0, 10);
   return bundle.models.filter(model => model.id === id && (!model.effective_from || model.effective_from <= date)
     && (!model.effective_to || date < model.effective_to))

@@ -10,7 +10,7 @@ export function findRoasts(bundle: Catalog, events: UsageEvent[], available: Ava
     entry.status === 'active' && entry.effective_from && entry.effective_from <= date && (!entry.effective_to || date < entry.effective_to);
   const reports = [];
   for (const rule of bundle.recommendation_rules.filter(active)) {
-    const template = bundle.roast_templates_es.find(entry => entry.id === rule.roast_template_id && active(entry));
+    const template = bundle.roast_templates.find(entry => entry.id === rule.roast_template_id && active(entry));
     if (!template || !rule.high_efforts || !rule.alternative_efforts || rule.minimum_sessions == null || rule.minimum_token_share == null) continue;
     const matched = new Map<string, { tokens: number; threads: Set<string>; eventIds: string[]; efforts: Set<string> }>();
     for (const event of events) {
@@ -32,7 +32,7 @@ export function findRoasts(bundle: Catalog, events: UsageEvent[], available: Ava
         model: model.name, tokens: bucket.tokens, share: bucket.tokens / total, threads: bucket.threads.size,
         evidence: bucket.eventIds, effort: [...bucket.efforts].join(' / '), alternative,
         punchline: template.punchline, spicyPunchline: template.spicy_punchline ?? template.punchline,
-        advice: template.fallback_without_quality_evaluation.replace('{available_alternative}', `${model.name} con esfuerzo ${alternative}`),
+        advice: template.fallback_without_quality_evaluation.replace('{available_alternative}', `${model.name} at ${alternative} effort`),
         sources: bundle.sources.filter(source => rule.source_ids.includes(source.id)),
       });
     }

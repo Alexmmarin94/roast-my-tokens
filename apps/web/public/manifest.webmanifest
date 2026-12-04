@@ -2,7 +2,7 @@
   "id": "/",
   "name": "RoastMyTokens",
   "short_name": "RoastMyTokens",
-  "lang": "es",
+  "lang": "en",
   "start_url": "/",
   "display": "standalone",
   "background_color": "#141512",

@@ -1,9 +1,22 @@
-# Privacidad
+# Privacy and data retention
 
-La web abre en demo y activa cada fuente local desde Ajustes. El colector escucha en loopback y consulta únicamente los directorios de sesiones configurados. SQLite guarda datos normalizados y aplica una retención de 90 días a los datos del colector. IndexedDB guarda las importaciones, lecturas manuales y una copia de los últimos datos del colector para uso sin conexión. Esa copia queda marcada como anterior cuando no hay conexión.
+The dashboard opens in demo mode. You can enable local session collection and Codex account lookup independently in **Settings → Data sources**.
 
-El parser lee metadatos de sesión, actividad y configuración del modelo. Los prompts, texto de respuestas, resultados de herramientas y rutas de los registros no pasan al almacenamiento ni al panel. La integración usa el proceso de Codex y su autenticación existente. Los nombres de cuenta, credenciales y tokens de autenticación no se exportan.
+## What stays on the device
 
-Ocultar títulos y excluir conversaciones se puede hacer desde el panel. Ajustes permite pausar la captura, exportar metadatos o borrar el historial de la aplicación. Si el colector se encuentra desconectado, el borrado en el navegador alcanza su copia local. Para borrar el historial del colector, vuelve a conectarlo y usa el mismo control. Los archivos originales permanecen en la carpeta de Codex.
+- The collector reads session files in the configured Codex directory and writes normalized usage and quota metadata to local SQLite. It listens on loopback and prunes collector data older than 90 days at startup and during collection.
+- The parser extracts timestamps, identifiers, usage counts, and model settings. It discards prompts, response text, tool output, and source paths. Browser imports use the same local parsing rules and keep extracted metadata in IndexedDB.
+- The browser stores manual readings, import metadata, and the last collector result for offline viewing. Old collector readings are marked as stale. Browser imports and manual readings remain until cleared. Browser preferences and catalog overrides are stored in that browser profile.
+- The browser demo serves static assets. It starts with sample data and does not contact a collector or Codex. Imports, manual readings, and roast calculations stay in the browser.
 
-El servidor valida Host y Origin, protege las operaciones mediante una sesión local y evita caché HTTP para la API. El service worker almacena la interfaz y recursos estáticos. Las plantillas, el cálculo y la lectura de sesiones se ejecutan sin un proveedor de IA para el roast.
+## Account requests
+
+When you enable quota and model lookup, the locally installed Codex CLI queries the provider through its App Server and uses its existing sign-in. RoastMyTokens does not retrieve authentication files or send prompts for these checks. It stores quota readings under a locally salted, pseudonymous account identifier. Provider account names, authentication tokens, and credentials are excluded from exports. A label you type into a manual account is part of the manual metadata and can appear in an export.
+
+## Viewing, exporting, and clearing
+
+You can hide conversation titles on screen, exclude conversations from analysis, pause collection, and clear the app’s history. Hiding or excluding entries leaves the metadata intact. Metadata exports can reveal session identifiers, timestamps, model choices, usage volumes, and custom labels. Review them before sharing.
+
+If the collector is connected, **Clear history** clears the app’s browser and collector history and pauses collection. If disconnected, the browser clears its own copy. Reconnect and use **Clear history** again to clear SQLite. Original Codex logs and export files are outside the app’s history and remain on disk.
+
+The local server validates Host and Origin, uses a same-site session cookie for collector access, and disables HTTP caching for API responses. The service worker caches the application shell and static assets. RoastMyTokens ships no app telemetry, and the rules and roast templates run locally.
