@@ -1,0 +1,10 @@
+# Contrato de datos
+
+El intercambio portátil usa `Dataset` versión 1. Se valida en `packages/domain/data.ts`. Un registro de uso contiene ID estable, instante UTC en milisegundos, sesión, origen, modelo, esfuerzo y velocidad cuando constan, referencia al padre, categorías de tokens y procedencia. Una lectura de cuota contiene contexto de cuenta, ventana, observación, porcentaje, duración, reset, inicio y semántica de la ventana.
+
+- **Unidad y procedencia.** Las lecturas se distinguen como `provider_reported`, `user_entered` o `synthetic`. Los tokens son `locally_observed` o `synthetic`. Un valor ausente se conserva como `null`.
+- **Ventanas y periodos.** Las consultas usan `[start, end)` en la zona elegida. Una caída de contador, cambio de duración o cambio de reset divide la serie de cuota. Un ciclo fijo confirmado por el usuario permite proyectar a partir de cobertura continua.
+- **Tokens.** Entrada y salida forman el total. La entrada cacheada es parte de la entrada y el razonamiento es parte de la salida. Los descensos ambiguos del contador legacy se usan para establecer una base nueva.
+- **Conciliación.** En rollouts mixtos se usa la evidencia con propietario y, cuando se puede distinguir, el prefijo legacy previo a los registros de respuesta. Una sesión derivada sin delimitación verificable no aporta deltas legacy ambiguos. Se escoge un rollout por sesión y una fuente de sesiones por ranking. Los agentes tienen su propia categoría cuando hay actividad propia registrada.
+- **Cobertura.** Un hueco permanece vacío en el gráfico. Un día que ya tiene actividad observada sigue siendo un total de los registros disponibles. La serie de cuotas preserva observaciones y omite la interpolación a través de desconexiones.
+- **Catálogo e informes.** El motor calcula evidencias antes de aplicar una plantilla. Las reglas y fuentes tienen versión y alcance. Los informes iniciales se calculan bajo demanda y muestran la versión aplicada. Los escenarios de tarifa comparan unidades compatibles y solo se calculan con datos y condiciones vigentes verificables.

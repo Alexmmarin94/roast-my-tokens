@@ -1,0 +1,41 @@
+[
+  {
+    "id": "scientific_committee",
+    "version": "1.0.0",
+    "status": "draft",
+    "source_ids": [],
+    "verified_at": "2026-12-04",
+    "effective_from": null,
+    "effective_to": null,
+    "scope": "Humor applied only after a supported recommendation has been produced.",
+    "punchline": "Has convocado al comité científico para {safe_task_summary}.",
+    "fallback_without_quality_evaluation": "Prueba {available_alternative} en una tarea similar y comprueba el resultado. Todavía no hemos evaluado si ambas opciones cumplen igual tus requisitos."
+  },
+  {
+    "id": "rocket_elevator",
+    "version": "1.0.0",
+    "status": "draft",
+    "source_ids": [],
+    "verified_at": "2026-12-04",
+    "effective_from": null,
+    "effective_to": null,
+    "scope": "Humor applied only after billing applicability and latency context are checked.",
+    "punchline": "El ascensor llevaba modo cohete para subir un piso.",
+    "fallback_without_quality_evaluation": "Si no necesitas esa velocidad, considera Standard. La comparación de tarifa no demuestra que una respuesta alternativa hubiera sido idéntica."
+  },
+  {
+    "id": "reasoning_default",
+    "version": "1.0.0",
+    "status": "active",
+    "source_ids": [
+      "S12"
+    ],
+    "verified_at": "2026-12-04",
+    "effective_from": "2026-12-04",
+    "effective_to": null,
+    "scope": "Humor for an observed concentration of high reasoning settings.",
+    "punchline": "Tu modo de razonamiento tiene el piloto automático en alto.",
+    "spicy_punchline": "El turbo se ha empadronado en tu selector de modelos.",
+    "fallback_without_quality_evaluation": "Prueba {available_alternative} en la próxima tarea sencilla con requisitos claros. Mantén un esfuerzo mayor cuando la complejidad lo justifique. La calidad y el ahorro están por medir."
+  }
+]

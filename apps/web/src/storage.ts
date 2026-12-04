@@ -1,0 +1,68 @@
+import { emptyData, importMetadata, mergeData } from '../../../packages/domain/data.ts';
+import type { Dataset } from '../../../packages/domain/data.ts';
+import { mergeRolloutEvents } from '../../../packages/adapters/rollout.ts';
+
+function openDb() {
+  return new Promise<IDBDatabase>((resolve, reject) => {
+    const open = indexedDB.open('roast-my-tokens', 1);
+    open.onupgradeneeded = () => open.result.createObjectStore('local');
+    open.onsuccess = () => resolve(open.result);
+    open.onerror = () => reject(open.error);
+  });
+}
+
+export async function localData(change?: Dataset | 'clear'): Promise<Dataset> {
+  const db = await openDb();
+  try {
+    return await new Promise((resolve, reject) => {
+      const tx = db.transaction('local', change ? 'readwrite' : 'readonly');
+      const store = tx.objectStore('local');
+      const request = store.get('metadata');
+      let value = emptyData;
+      request.onsuccess = () => {
+        if (change === 'clear') { store.delete('metadata'); return; }
+        try {
+          const base = request.result ? importMetadata(request.result) : emptyData;
+          value = change ? { ...mergeData(base, change), events: mergeRolloutEvents(base.events, change.events) } : base;
+          if (change) store.put(value, 'metadata');
+        } catch { tx.abort(); }
+      };
+      tx.oncomplete = () => resolve(value);
+      tx.onerror = () => reject(tx.error);
+      tx.onabort = () => reject(tx.error ?? new Error('Local storage transaction aborted.'));
+    });
+  } finally { db.close(); }
+}
+
+export function readPreference<T>(name: string, fallback: T): T {
+  try {
+    const saved = localStorage.getItem('rmt:' + name);
+    return saved ? JSON.parse(saved) as T : fallback;
+  } catch { return fallback; }
+}
+export function savePreference<T>(name: string, value: T) {
+  try { localStorage.setItem('rmt:' + name, JSON.stringify(value)); } catch { /* The current view remains usable without storage. */ }
+}
+
+
+export async function savedCollection(change?: Dataset | 'clear'): Promise<Dataset> {
+  const db = await openDb();
+  try {
+    return await new Promise((resolve, reject) => {
+      const tx = db.transaction('local', change ? 'readwrite' : 'readonly');
+      const store = tx.objectStore('local');
+      let value = emptyData;
+      if (change === 'clear') store.delete('collector');
+      else if (change) store.put(change, 'collector');
+      else {
+        const request = store.get('collector');
+        request.onsuccess = () => {
+          try { if (request.result) value = importMetadata(request.result); } catch { tx.abort(); }
+        };
+      }
+      tx.oncomplete = () => resolve(value);
+      tx.onerror = () => reject(tx.error);
+      tx.onabort = () => reject(tx.error ?? new Error('Offline metadata storage aborted.'));
+    });
+  } finally { db.close(); }
+}

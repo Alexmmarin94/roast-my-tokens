@@ -1,0 +1,115 @@
+[
+  {
+    "id": "R01",
+    "version": "1.0.0",
+    "status": "candidate_requires_detector_validation",
+    "source_ids": [
+      "S3",
+      "S12",
+      "S14"
+    ],
+    "verified_at": "2026-12-04",
+    "effective_from": null,
+    "effective_to": null,
+    "scope": "App inference for low-risk, fully specified transformations; not an OpenAI certification.",
+    "required_evidence": [
+      "actual_model_or_effort",
+      "task_content",
+      "sufficient_context",
+      "available_alternative"
+    ],
+    "exclude_if": [
+      "high_stakes",
+      "ambiguous_task",
+      "missing_context",
+      "explicit_precision_requirement",
+      "accessibility_judgment",
+      "title_only_evidence"
+    ],
+    "alternative_strategy": "select_available_lower_effort_or_lighter_configuration",
+    "quality_claim_without_evaluation": "not_evaluated",
+    "quantitative_comparison_requires": [
+      "compatible_rate_card",
+      "comparable_usage_components",
+      "declared_scenario_assumptions"
+    ],
+    "roast_template_id": "scientific_committee"
+  },
+  {
+    "id": "R02",
+    "version": "1.0.0",
+    "status": "candidate_requires_detector_validation",
+    "source_ids": [
+      "S3",
+      "S10"
+    ],
+    "verified_at": "2026-12-04",
+    "effective_from": null,
+    "effective_to": null,
+    "scope": "App inference for premium speed usage where a lower-rate option is available and latency is not required.",
+    "required_evidence": [
+      "actual_speed",
+      "billing_context",
+      "account_plan",
+      "applicable_speed_rate",
+      "available_standard_speed",
+      "latency_requirement_context"
+    ],
+    "exclude_if": [
+      "explicit_urgency",
+      "equal_rate_promotion",
+      "unknown_rate",
+      "unknown_account_access",
+      "unknown_latency_requirement"
+    ],
+    "alternative_strategy": "same_model_standard_speed",
+    "quality_claim_without_evaluation": "not_evaluated",
+    "quantitative_comparison_requires": [
+      "verified_plan_conditions",
+      "verified_effective_dates",
+      "compatible_usage_units"
+    ],
+    "roast_template_id": "rocket_elevator"
+  },
+  {
+    "id": "R07",
+    "version": "1.0.0",
+    "status": "active",
+    "source_ids": [
+      "S12",
+      "S2A",
+      "S8"
+    ],
+    "verified_at": "2026-12-04",
+    "effective_from": "2026-12-04",
+    "effective_to": null,
+    "scope": "App inference about configuring a default reasoning effort, not a judgment about task complexity.",
+    "required_evidence": [
+      "recorded_high_effort",
+      "same_model_lower_effort_available",
+      "minimum_sessions",
+      "minimum_token_share"
+    ],
+    "exclude_if": [
+      "unknown_account_access",
+      "recorded_model_unavailable",
+      "insufficient_observations"
+    ],
+    "alternative_strategy": "same_model_lower_effort_for_low_risk_tasks",
+    "quality_claim_without_evaluation": "not_evaluated",
+    "quantitative_comparison_requires": [],
+    "minimum_sessions": 3,
+    "minimum_token_share": 0.55,
+    "high_efforts": [
+      "high",
+      "xhigh",
+      "max",
+      "ultra"
+    ],
+    "alternative_efforts": [
+      "medium",
+      "low"
+    ],
+    "roast_template_id": "reasoning_default"
+  }
+]

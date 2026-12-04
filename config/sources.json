@@ -1,0 +1,62 @@
+[
+  {
+    "id": "S1",
+    "url": "https://help.openai.com/en/articles/20001625-understanding-chatgpt-and-codex-usage-limits",
+    "verified_at": "2026-12-04",
+    "scope": "Shared-allowance transition guidance; rollout and account applicability require verification."
+  },
+  {
+    "id": "S2",
+    "url": "https://help.openai.com/en/articles/20001516-managing-usage-with-gpt-6-astra-in-work-and-codex",
+    "verified_at": "2026-12-04",
+    "scope": "Usage windows and account-dependent allowances."
+  },
+  {
+    "id": "S3",
+    "url": "https://help.openai.com/en/articles/20001275-chatgpt-work-and-codex",
+    "verified_at": "2026-12-04",
+    "scope": "Experiences, model settings and speed conditions."
+  },
+  {
+    "id": "S10",
+    "url": "https://learn.chatgpt.com/docs/pricing",
+    "verified_at": "2026-12-04",
+    "scope": "Published credit rates; not a universal mapping to subscription allowance percentage."
+  },
+  {
+    "id": "S11",
+    "url": "https://developers.openai.com/api/docs/pricing",
+    "verified_at": "2026-12-04",
+    "scope": "API pricing is a separate billing ledger. No API price records are activated in this seed."
+  },
+  {
+    "id": "S12",
+    "url": "https://developers.openai.com/api/docs/guides/reasoning-best-practices",
+    "verified_at": "2026-12-04",
+    "scope": "General model-selection principles using historical model examples; not validation of individual counterfactuals."
+  },
+  {
+    "id": "S13",
+    "url": "https://developers.openai.com/api/docs/guides/prompt-caching",
+    "verified_at": "2026-12-04",
+    "scope": "Caching behavior varies by model and billing surface."
+  },
+  {
+    "id": "S14",
+    "url": "https://help.openai.com/en/articles/20001354-gpt-6-and-other-models-in-chatgpt",
+    "verified_at": "2026-12-04",
+    "scope": "Chat aliases, reasoning controls and account-dependent access."
+  },
+  {
+    "id": "S2A",
+    "url": "https://learn.chatgpt.com/docs/app-server",
+    "verified_at": "2026-12-04",
+    "scope": "App Server rate-limit snapshots and model availability."
+  },
+  {
+    "id": "S8",
+    "url": "https://github.com/openai/codex/blob/6cc7213bfe77e9f5082eb0293992b523285c6512/codex-rs/protocol/src/protocol.rs",
+    "verified_at": "2026-12-04",
+    "scope": "Codex log metadata, effort and recorded token components."
+  }
+]

@@ -1,0 +1,26 @@
+[
+  {
+    "id": "account-reported-allowance",
+    "version": "1.0.0",
+    "source_ids": [
+      "S1",
+      "S2"
+    ],
+    "verified_at": "2026-12-04",
+    "effective_from": null,
+    "effective_to": null,
+    "status": "requires_verification",
+    "scope": {
+      "account_id": null,
+      "workspace_id": null,
+      "plan": null
+    },
+    "shared_pool_members": null,
+    "window_semantics": null,
+    "window_duration_seconds": null,
+    "reset_at": null,
+    "allowance_capacity": null,
+    "model_weights": null,
+    "notes": "Obtain the applicable limits and window semantics from the selected account. Do not initialize unknown limits to weekly or five-hour defaults."
+  }
+]

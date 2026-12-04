@@ -1,0 +1,19 @@
+{
+  "schema_version": "1.0.0",
+  "bundle_id": "roast-my-tokens",
+  "bundle_version": "0.1.0",
+  "app_defaults": {
+    "timezone": "Europe/Madrid",
+    "reserve_percentage_points": 5,
+    "stale_after_seconds": 300,
+    "pace_lookback_hours": 24,
+    "pace_minimum_snapshots": 3,
+    "pace_minimum_coverage_hours": 2,
+    "pace_low_confidence_below_hours": 12,
+    "metadata_retention_days": 90,
+    "persist_conversation_content": false,
+    "external_llm_enabled": false,
+    "roast_intensity": "gentle",
+    "product_defaults_are_provider_facts": false
+  }
+}

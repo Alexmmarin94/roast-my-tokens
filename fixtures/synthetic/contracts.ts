@@ -1,0 +1,40 @@
+import type { Quota } from '../../packages/domain/data.ts';
+
+export const when = Date.parse('2026-12-04T18:00:00Z');
+
+export function quotaFixture(overrides: Partial<Quota> = {}): Quota {
+  return {
+    id: 'snapshot', at: when, account: 'fixture', window: 'weekly', name: 'Weekly', used: 60,
+    duration: 10080, start: when - 72 * 3_600_000, reset: when + 48 * 3_600_000,
+    provenance: 'user_entered', semantics: 'fixed', ...overrides,
+  };
+}
+
+export const token = (input: number, output: number, cached = 0, reasoning = 0) => ({
+  input_tokens: input, output_tokens: output, cached_input_tokens: cached, reasoning_output_tokens: reasoning,
+  total_tokens: input + output,
+});
+
+export function rolloutFixtures(at = when - 1000, thread = 'synthetic-alpha', inherited = false) {
+  const lines: object[] = [];
+  let i = 0;
+  const row = (type: string, payload: object) => lines.push({ type, ordinal: i, timestamp: new Date(at + i++ * 100).toISOString(), payload });
+  row('session_meta', { id: thread, ...(inherited ? { forked_from_id: 'synthetic-parent' } : {}) });
+  row('turn_context', { model: 'gpt-6.2-astra', effort: 'high' });
+  row('event_msg', { type: 'thread_settings_applied', thread_settings: { service_tier: 'priority' } });
+  row('response_item', { type: 'message', content: [{ type: 'input_text', text: 'SYNTHETIC PRIVATE SENTINEL' }] });
+  row('event_msg', { type: 'token_count', info: { total_token_usage: token(1000, 100, 100, 15), last_token_usage: token(1000, 100, 100, 15) } });
+  row('event_msg', { type: 'token_count', info: { total_token_usage: token(1000, 100, 100, 15), last_token_usage: token(1000, 100, 100, 15) } });
+  row('turn_context', { model: 'gpt-6.2-sol', effort: 'medium' });
+  row('event_msg', { type: 'token_count', info: { total_token_usage: token(1300, 230, 120, 45), last_token_usage: token(300, 130, 20, 30) } });
+  return { lines, row, text: () => lines.map(value => JSON.stringify(value)).join('\n') + '\n' };
+}
+
+export const serverRateFixture = {
+  rateLimits: { limitId: 'codex', primary: { usedPercent: 42, windowDurationMins: 300, resetsAt: (when + 810_000) / 1000 } },
+  rateLimitsByLimitId: {
+    codex: { limitId: 'codex', primary: { usedPercent: 42, windowDurationMins: 300, resetsAt: (when + 810_000) / 1000 },
+      secondary: { usedPercent: 70, windowDurationMins: 10080, resetsAt: (when + 810_000) / 1000 } },
+    other: { limitId: 'other', primary: { usedPercent: 72.5, windowDurationMins: null, resetsAt: null } },
+  },
+};

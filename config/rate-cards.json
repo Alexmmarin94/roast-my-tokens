@@ -1,0 +1,38 @@
+[
+  {
+    "id": "published-codex-standard-credit-snapshot-2026-12-04",
+    "version": "1.0.0",
+    "source_ids": [
+      "S10"
+    ],
+    "verified_at": "2026-12-04",
+    "effective_from": null,
+    "effective_to": null,
+    "status": "reference_only",
+    "scope": {
+      "experience": "codex",
+      "billing_context": "eligible_credit_billed_usage",
+      "account_applicability": "requires_verification",
+      "speed": "standard",
+      "unit": "credits_per_million_tokens",
+      "historical_use": "blocked_until_effective_dates_are_verified",
+      "subscription_quota_conversion": "not_supported"
+    },
+    "token_categories": "uncached_input_cached_read_and_output_must_be_disjoint",
+    "separate_cache_write_charge": false,
+    "rates": [
+      {
+        "model_id": "gpt-6.2-astra",
+        "uncached_input": 200,
+        "cached_read": 10,
+        "output": 1000
+      },
+      {
+        "model_id": "gpt-6.2-sol",
+        "uncached_input": 50,
+        "cached_read": 2.5,
+        "output": 250
+      }
+    ]
+  }
+]

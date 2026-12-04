@@ -1,0 +1,17 @@
+node_modules/
+dist/
+.local-data/
+exports/
+private/
+*.sqlite*
+*.db
+*.db-*
+*.jsonl
+*.jsonl.zst
+*.zip
+*.log
+.env*
+auth.json
+.DS_Store
+playwright-report/
+test-results/

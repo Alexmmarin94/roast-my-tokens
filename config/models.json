@@ -1,0 +1,50 @@
+[
+  {
+    "id": "gpt-6.2-astra",
+    "version": "1.0.0",
+    "display_name": "GPT-6.2 Astra",
+    "source_ids": [
+      "S3",
+      "S10"
+    ],
+    "verified_at": "2026-12-04",
+    "effective_from": null,
+    "effective_to": null,
+    "scope": {
+      "experiences": [
+        "work",
+        "codex"
+      ],
+      "account_access": "requires_verification"
+    },
+    "status": "requires_verification",
+    "chat_aliases": [],
+    "supported_reasoning_levels": null,
+    "supported_speeds_for_account": null,
+    "subscription_quota_weight": null
+  },
+  {
+    "id": "gpt-6.2-sol",
+    "version": "1.0.0",
+    "display_name": "GPT-6.2 Sol",
+    "source_ids": [
+      "S3",
+      "S10"
+    ],
+    "verified_at": "2026-12-04",
+    "effective_from": null,
+    "effective_to": null,
+    "scope": {
+      "experiences": [
+        "work",
+        "codex"
+      ],
+      "account_access": "requires_verification"
+    },
+    "status": "requires_verification",
+    "chat_aliases": [],
+    "supported_reasoning_levels": null,
+    "supported_speeds_for_account": null,
+    "subscription_quota_weight": null
+  }
+]
