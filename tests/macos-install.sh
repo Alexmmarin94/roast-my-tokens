@@ -21,8 +21,8 @@ ditto "$volume/RoastMyTokens.app" "$installed"
 hdiutil detach "$volume"
 
 executable="$installed/Contents/MacOS/RoastMyTokens"
-lipo -verify_arch arm64 x86_64 "$executable"
-lipo -verify_arch arm64 x86_64 "$installed/Contents/Frameworks/Electron Framework.framework/Electron Framework"
+lipo "$executable" -verify_arch arm64 x86_64
+lipo "$installed/Contents/Frameworks/Electron Framework.framework/Electron Framework" -verify_arch arm64 x86_64
 codesign --verify --deep --strict --all-architectures --verbose=2 "$installed"
 
 # Assess a separate copy with a browser-download quarantine attribute. Keep the
@@ -65,7 +65,7 @@ for ((attempt=0; attempt<60; attempt++)); do
   if [[ -f "$scratch/finder-profile/account-salt" ]] && curl -fsS http://127.0.0.1:4175/ -o "$scratch/dashboard.html"; then
     grep -Fq 'RoastMyTokens' "$scratch/dashboard.html"
     pid=$(lsof -nP -t -iTCP:4175 -sTCP:LISTEN)
-    process_name=$(ps -p "$pid" -o comm=)
+    process_name=$(ps -ww -p "$pid" -o comm=)
     [[ "${process_name##*/}" == RoastMyTokens ]]
     kill "$pid"
     echo "Finder launch opened the installed dashboard on $(uname -m)."
