@@ -64,6 +64,10 @@ open -n --env "ROAST_DATA_DIR=$scratch/finder-profile" -a "$installed"
 for ((attempt=0; attempt<60; attempt++)); do
   if [[ -f "$scratch/finder-profile/account-salt" ]] && curl -fsS http://127.0.0.1:4175/ -o "$scratch/dashboard.html"; then
     grep -Fq 'RoastMyTokens' "$scratch/dashboard.html"
+    pid=$(lsof -nP -t -iTCP:4175 -sTCP:LISTEN)
+    process_name=$(ps -p "$pid" -o comm=)
+    [[ "${process_name##*/}" == RoastMyTokens ]]
+    kill "$pid"
     echo "Finder launch opened the installed dashboard on $(uname -m)."
     exit 0
   fi

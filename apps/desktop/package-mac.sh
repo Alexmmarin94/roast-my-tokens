@@ -7,6 +7,9 @@ builder=(./node_modules/.bin/electron-builder --mac --universal --publish never 
 if [[ -z "${CSC_LINK:-}${CSC_KEY_PASSWORD:-}${APPLE_ID:-}${APPLE_APP_SPECIFIC_PASSWORD:-}${APPLE_TEAM_ID:-}" ]]; then
   # A local signature seals the finished bundle, including the renamed Electron helpers.
   signing=adhoc
+  # Actions exposes a missing secret as an empty variable. electron-builder
+  # interprets a defined CSC_LINK as a certificate path, even when it is empty.
+  unset CSC_LINK CSC_KEY_PASSWORD
   "${builder[@]}" -c.mac.notarize=false
   codesign --sign - "$image"
 else
