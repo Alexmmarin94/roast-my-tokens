@@ -103,10 +103,10 @@ test('production dashboard works across viewports with local and offline data', 
       await page.getByRole('button', { name: 'By conversation' }).click();
       await page.getByRole('button', { name: 'Show conversation titles' }).click();
       await page.getByRole('button', { name: /Translate the launch invitation/ }).waitFor();
-      if (Date.now() >= Date.parse('2026-12-04T00:00:00Z')) {
+      if (Date.now() >= Date.parse('2026-12-05T00:00:00Z')) {
         await page.getByRole('button', { name: 'Roast my usage' }).click();
         assert.equal(await page.getByRole('button', { name: 'Analyze selected sessions' }).count(), 0);
-        await page.getByRole('heading', { name: 'You assembled a scientific committee for a quick translation.' }).waitFor();
+        await page.getByRole('heading', { name: 'You put a short translation through peer review. Was the dictionary too much of a loose cannon?' }).waitFor();
         await page.getByText('How we got this tip', { exact: true }).first().click();
         await page.getByText('Savings and quality are untested.', { exact: false }).first().waitFor();
         await page.getByRole('button', { name: 'Back to dashboard' }).click();
@@ -146,13 +146,13 @@ test('browser demo handles imports without collector or third-party requests', {
     try {
       const page = await browser.newPage();
       const requests: string[] = [];
-      const date = new Date('2026-12-04T20:24:00Z');
+      const date = new Date('2026-12-05T20:24:00Z');
       page.on('request', request => requests.push(request.url()));
       await page.clock.setFixedTime(date);
       await page.goto(origin);
       assert.equal(await page.locator('html').getAttribute('lang'), 'en');
       await page.getByRole('button', { name: 'Roast my usage' }).click();
-      await page.getByRole('heading', { name: 'You assembled a scientific committee for a quick translation.' }).waitFor();
+      await page.getByRole('heading', { name: 'You put a short translation through peer review. Was the dictionary too much of a loose cannon?' }).waitFor();
       assert.equal(await page.locator('.finding').count(), 5);
       await page.getByRole('button', { name: 'Day', exact: true }).click();
       assert.equal(await page.locator('.finding').count(), 3);
@@ -213,7 +213,7 @@ test('one desktop connection uses the last recorded quota, completes sign-in and
       await writeFile(marker, 'completed');
       await page.getByLabel('58% used').waitFor();
       await page.getByRole('button', { name: 'Roast my usage' }).click();
-      const heading = page.getByRole('heading', { name: 'You assembled a scientific committee for a quick translation.' });
+      const heading = page.getByRole('heading', { name: 'You put a short translation through peer review. Was the dictionary too much of a loose cannon?' });
       await heading.waitFor();
       assert.match(await page.locator('.finding').first().innerText(), /Local invitation draft/);
       await page.reload(); await heading.waitFor();
@@ -274,10 +274,10 @@ test('dashboard shows daily bars, one-reading pace and the root conversation beh
       await page.getByRole('button', { name: 'Read full request' }).click();
       await page.locator('blockquote').getByText(fixture.opening, { exact: true }).waitFor();
       await page.getByRole('button', { name: 'Roast my usage' }).click();
-      const agent = page.getByRole('article').filter({ has: page.getByRole('heading', { name: 'Your side quests have their own payroll.' }) });
+      const agent = page.getByRole('article').filter({ has: page.getByRole('heading', { name: 'Your chat has an org chart now. How’s middle management treating you?' }) });
       await agent.getByText('2 linked agents accounted for 12,000 of this conversation’s 14,080 observed tokens (85%).').waitFor();
       await agent.getByRole('heading', { name: 'Why this matters' }).waitFor();
-      const translation = page.getByRole('article').filter({ has: page.getByRole('heading', { name: /scientific committee/ }) });
+      const translation = page.getByRole('article').filter({ has: page.getByRole('heading', { name: /short translation through peer review/ }) });
       await translation.getByText(fixture.task, { exact: true }).waitFor();
       await agent.getByRole('button', { name: fixture.title }).click();
       await page.getByRole('heading', { name: fixture.title, exact: true }).waitFor();

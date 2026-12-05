@@ -80,10 +80,15 @@ jobs:
       - run: npm run build:desktop
       - run: npx electron-builder --win --x64 --publish never
       - run: node --test tests/desktop.smoke.ts
+      - name: Export the standalone catalog
+        shell: bash
+        run: node packages/policies/export.ts > desktop-release/RoastMyTokens-catalog.json
       - uses: actions/upload-artifact@v4
         with:
           name: windows-installer
-          path: desktop-release/*.exe
+          path: |
+            desktop-release/*.exe
+            desktop-release/RoastMyTokens-catalog.json
           compression-level: 0
           if-no-files-found: error
 
@@ -108,11 +113,11 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           MAC_SIGNING: ${{ needs.mac.outputs.signing }}
         run: |
-          sha256sum *.dmg *.exe > SHA256SUMS.txt
+          sha256sum *.dmg *.exe RoastMyTokens-catalog.json > SHA256SUMS.txt
           cat > "$RUNNER_TEMP/desktop-notes.md" <<'NOTES'
-          Choose **Connect Codex** on the dashboard to read local usage, recover conversation names, and generate tips automatically. The desktop app includes the official Codex helper for live quota and optional ChatGPT sign-in. If live quota is unavailable, the dashboard can show the last limit recorded in a local session.
+          All 20 roast headlines have new English punchlines. A copy edit at high effort gets “You brought a forensics team to a copy edit. Bag the comma, detective.” Open the card to see the actual conversation, the observation and what to try next.
 
-          The dashboard shows an even-use baseline from the first valid reading, with daily or hourly averages. Every day in the selected range has a chart slot. Top usage groups linked agents under their conversation. Each roast links to its example and explains the observation, rationale and suggested change. Use **Read full request** on a long excerpt to read the rest on your device.
+          **Already using v0.5.0?** For the new roasts, download **RoastMyTokens-catalog.json** and select it in **Settings → Model and rules catalog → Import catalog JSON**. Both installers below include the catalog.
 
           **Mac (Apple silicon and Intel, macOS 13 or later)**
 
@@ -131,6 +136,6 @@ jobs:
 
           **Verify the download**
 
-          SHA256SUMS.txt lists the hashes of both installers. The same Mac disk image was mounted, copied and launched on Apple silicon and Intel before publication.
+          SHA256SUMS.txt lists the hashes of both installers and the catalog. The same Mac disk image was mounted, copied and launched on Apple silicon and Intel before publication.
           NOTES
-          gh release create "$GITHUB_REF_NAME" *.dmg *.exe SHA256SUMS.txt --repo "$GITHUB_REPOSITORY" --verify-tag --notes-file "$RUNNER_TEMP/desktop-notes.md" --title "RoastMyTokens $GITHUB_REF_NAME"
+          gh release create "$GITHUB_REF_NAME" *.dmg *.exe RoastMyTokens-catalog.json SHA256SUMS.txt --repo "$GITHUB_REPOSITORY" --verify-tag --notes-file "$RUNNER_TEMP/desktop-notes.md" --title "RoastMyTokens $GITHUB_REF_NAME"

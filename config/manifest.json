@@ -1,7 +1,7 @@
 {
   "schema_version": "2.0.0",
   "bundle_id": "roast-my-tokens",
-  "bundle_version": "0.5.0",
+  "bundle_version": "0.5.1",
   "app_defaults": {
     "timezone": "Europe/Madrid",
     "reserve_percentage_points": 5,

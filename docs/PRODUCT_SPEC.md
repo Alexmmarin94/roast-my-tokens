@@ -183,11 +183,11 @@ A card includes:
 5. A compact comparison when the scenario is defensible.
 6. Confidence, sources, and the calculation or detection method in a disclosure.
 
-Aim for 40–90 words of visible explanation, excluding labels. Write humor in natural English. A joke should fit the observation even when evidence about task complexity or savings is absent.
+Aim for 40–90 words of visible explanation, excluding labels. Write the punchline in natural English. Tease the choice the person made and give the advice straight. A joke should fit the observation even when evidence about task complexity or savings is absent.
 
 Synthetic example for an observed effort pattern:
 
-> **You assembled a scientific committee for a quick translation.**
+> **You put a short translation through peer review. Was the dictionary too much of a loose cannon?**
 >
 > A sample session used high effort to translate a one-line greeting. Try an available lighter configuration for the next similar task, state the target locale and tone, and ask for the translation only.
 

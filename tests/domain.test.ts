@@ -81,6 +81,28 @@ test('task roasts rank three daily and five longer-period tips by observed token
   assert.equal(findRoasts(validateCatalog(unsupported), data.events, tasks, demoAvailability, when, 'week').length, 0);
 });
 
+test('the December 5 copy update keeps the prior headlines and each finding’s evidence and advice', () => {
+  const cutover = '2026-12-05';
+  const previous = catalog.roast_templates.filter(template => template.effective_to === cutover);
+  const updated = catalog.roast_templates.filter(template => template.effective_from === cutover);
+  assert.equal(previous.length, 20);
+  assert.deepEqual(new Set(updated.map(template => template.id)), new Set(previous.map(template => template.id)));
+  for (const old of previous) {
+    const current = updated.find(template => template.id === old.id)!;
+    assert.notEqual(current.punchline, old.punchline);
+    assert.equal(current.rationale, old.rationale);
+    assert.equal(current.fallback_without_quality_evaluation, old.fallback_without_quality_evaluation);
+  }
+  const { events } = demoData(when, 'Europe/Madrid');
+  const at = Date.parse(cutover + 'T00:00:00Z');
+  const run = (now: number) => findRoasts(catalog, events, demoTasks(events), demoAvailability, now, 'week');
+  const before = run(at - 1);
+  const after = run(at);
+  assert.match(before[0].punchline, /scientific committee/);
+  assert.match(after[0].punchline, /short translation through peer review/);
+  assert.deepEqual(after.map(({ punchline, ...finding }) => finding), before.map(({ punchline, ...finding }) => finding));
+});
+
 test('task detector requires narrow requests with supplied input and skips ambiguous or sensitive work', () => {
   assert.equal(detectTask('Translate this phrase into French: See you tomorrow.'), 'short_translation');
   assert.equal(detectTask('Fix only the grammar: We was late.'), 'copy_edit');

@@ -81,7 +81,11 @@ Once connected, open **Roast me** and choose a period. The dashboard automatical
 
 Each finding names the conversation and links back to its usage breakdown. It shows what happened, why it matters, and what to try. For a recognized task, the example can display the actual request from that turn. For delegated work, the card identifies the parent conversation and the agent that supplied the example.
 
+To focus on the other conversations, expand a row under **Top usage → By conversation** and choose **Exclude conversation**. The choice persists across views and app restarts. To bring them all back, open **Settings → Display and privacy → Restore excluded conversations**. The number on the button shows how many you excluded.
+
 A matched task can yield a model, effort, or workflow suggestion. For other conversations, recorded input, output, or reasoning can support a practical tip. Open **How we got this tip** to see how the app linked the task, reasoning effort, and tokens. It is an experiment for next time. The app has not measured individual savings or tested the alternative’s quality.
+
+To update the roast copy in an existing v0.5.0 installation, download the catalog and select it under **Settings → Model and rules catalog → Import catalog JSON**. [Download the v0.5.1 catalog](https://github.com/Alexmmarin94/roast-my-tokens/releases/download/v0.5.1/RoastMyTokens-catalog.json)
 
 ## Browser demo build
 

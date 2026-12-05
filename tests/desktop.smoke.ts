@@ -57,7 +57,7 @@ test('installed app opens its own local dashboard with demo mode absent', { time
       await window.getByRole('button').filter({ hasText: fixture.title }).click();
       await window.getByText('Agent · Night handoffs · 4,600 tokens').waitFor();
       await window.getByRole('button', { name: 'Roast my usage' }).click();
-      await window.getByRole('heading', { name: 'You assembled a scientific committee for a quick translation.' }).waitFor();
+      await window.getByRole('heading', { name: 'You put a short translation through peer review. Was the dictionary too much of a loose cannon?' }).waitFor();
       await window.getByText(fixture.task, { exact: true }).waitFor();
       await window.getByText('2 linked agents accounted for 12,000 of this conversation’s 14,080 observed tokens (85%).').waitFor();
     } finally { await desktop.close(); }

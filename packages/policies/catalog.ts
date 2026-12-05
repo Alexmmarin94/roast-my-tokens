@@ -79,7 +79,8 @@ function parseBundle(input: unknown): Catalog {
   }
   const { roast_templates_es: previous, ...legacy } = legacyBundleSchema.parse(input);
   const english = previous.map(({ spicy_punchline: _previousSpicy, ...entry }) => {
-    const current = templates.find(template => template.id === entry.id);
+    const current = templates.find(template => template.id === entry.id && template.version === entry.version)
+      ?? templates.find(template => template.id === entry.id);
     if (!current) throw new Error('Review custom templates in English before importing a legacy catalog.');
     return { ...entry, punchline: current.punchline,
       fallback_without_quality_evaluation: current.fallback_without_quality_evaluation };
