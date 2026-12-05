@@ -7,6 +7,8 @@ export const HOUR = 3_600_000;
 export const DAY = 24 * HOUR;
 export type Period = 'today' | 'week' | 'month' | 'cycle';
 export type Interval = { start: number; end: number };
+export type BucketUnit = 'hour' | 'day' | 'month';
+export type ActivityCycle = { start: number; source: 'recorded' | 'fixed' | 'estimated' | 'rolling' | 'custom' | 'recent' };
 export const periods: { id: Period; label: string; detail: string }[] = [
   { id: 'today', label: 'Today', detail: 'Since midnight' },
   { id: 'week', label: '7 days', detail: 'Last 7 days' },
@@ -25,13 +27,50 @@ export function within<T extends { at: number }>(rows: T[], interval: Interval |
   return interval ? rows.filter(row => row.at >= interval.start && row.at < interval.end) : [];
 }
 
-export function tokenBuckets(events: UsageEvent[], interval: Interval | null, period: Period, zone: string, complete = false) {
+// A chart range is independent of quota semantics and never enables a forecast.
+export function activityCycle(reading: Quota | undefined, now: number, zone: string, customStart: number | null,
+  confirmedFixed = false, currentReading = false): ActivityCycle {
+  if (customStart != null && Number.isSafeInteger(customStart) && customStart >= 0 && customStart <= now) {
+    return { start: customStart, source: 'custom' };
+  }
+  if (reading && reading.at <= now + 5_000 && (reading.reset != null ? reading.reset > now : currentReading)) {
+    const duration = reading.duration == null ? null : reading.duration * 60_000;
+    if (reading.semantics === 'sliding' && duration != null) return { start: Math.max(0, now - duration), source: 'rolling' };
+    if (reading.start != null && reading.start <= Math.min(now, reading.at)) return { start: reading.start, source: 'recorded' };
+    if (reading.reset != null && duration != null) {
+      const start = reading.reset - duration;
+      if (start >= 0 && start <= Math.min(now, reading.at + 5_000)) {
+        return { start, source: confirmedFixed || reading.semantics === 'fixed' ? 'fixed' : 'estimated' };
+      }
+    }
+  }
+  return { start: periodInterval('week', now, zone, null)!.start, source: 'recent' };
+}
+
+export function activityBucketUnit(period: Period, cycle: ActivityCycle, reading: Quota | undefined, now: number): BucketUnit {
+  if (period === 'today') return 'hour';
+  if (period !== 'cycle' || cycle.source === 'recent') return 'day';
+  const span = now - cycle.start;
+  if (span > 93 * DAY) return 'month';
+  const windowMinutes = reading?.duration;
+  if (span < DAY && (cycle.source === 'custom' || (windowMinutes != null && windowMinutes < 1440))) return 'hour';
+  return 'day';
+}
+
+export function tokenBuckets(events: UsageEvent[], interval: Interval | null, period: Period, zone: string, complete = false,
+  { unit = period === 'today' ? 'hour' : 'day', include }: { unit?: BucketUnit; include?: (event: UsageEvent) => boolean } = {}) {
   if (!interval) return [];
   let cursor = Temporal.Instant.fromEpochMilliseconds(interval.start).toZonedDateTimeISO(zone);
-  const step = period === 'today' ? { hours: 1 } : { days: 1 };
   const buckets: { start: number; end: number; value: number | null }[] = [];
   while (cursor.epochMilliseconds < interval.end) {
-    const next = period === 'today' ? cursor.add(step) : cursor.startOfDay().add(step);
+    const midnight = cursor.startOfDay();
+    let next = unit === 'month' ? midnight.with({ day: 1 }).add({ months: 1 }).startOfDay() : midnight.add({ days: 1 }).startOfDay();
+    if (unit === 'hour') {
+      // Elapsed hours progress through repeated and half-hour daylight-saving transitions.
+      const elapsedHours = Math.floor((cursor.epochMilliseconds - midnight.epochMilliseconds) / HOUR);
+      const hourEnd = midnight.add({ hours: elapsedHours + 1 });
+      if (hourEnd.epochMilliseconds < next.epochMilliseconds) next = hourEnd;
+    }
     buckets.push({ start: cursor.epochMilliseconds, end: Math.min(next.epochMilliseconds, interval.end), value: complete ? 0 : null });
     cursor = next;
   }
@@ -39,7 +78,8 @@ export function tokenBuckets(events: UsageEvent[], interval: Interval | null, pe
   let index = 0;
   for (const bucket of buckets) {
     while (index < sorted.length && sorted[index].at < bucket.end) {
-      bucket.value = (bucket.value ?? 0) + totalTokens(sorted[index++]);
+      const event = sorted[index++];
+      bucket.value = (bucket.value ?? 0) + (!include || include(event) ? totalTokens(event) : 0);
     }
   }
   return buckets;

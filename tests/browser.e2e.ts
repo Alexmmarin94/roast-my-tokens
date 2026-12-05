@@ -89,7 +89,7 @@ test('production dashboard works across viewports with local and offline data', 
       await settings.getByText('Manual reading saved.').waitFor();
       await settings.getByRole('button', { name: 'Close settings' }).click();
       await page.getByLabel('32% used').waitFor();
-      await page.getByRole('button', { name: /Session -ALPHA/ }).waitFor();
+      await page.locator('.rank-row').filter({ hasText: 'Session -ALPHA' }).waitFor();
       await page.reload();
       await page.getByLabel('32% used').waitFor();
       await page.getByRole('button', { name: 'Settings', exact: true }).click();
@@ -102,7 +102,7 @@ test('production dashboard works across viewports with local and offline data', 
       await page.getByLabel('58% used').waitFor();
       await page.getByRole('button', { name: 'By conversation' }).click();
       await page.getByRole('button', { name: 'Show conversation titles' }).click();
-      await page.getByRole('button', { name: /Translate the launch invitation/ }).waitFor();
+      await page.locator('.rank-row').filter({ hasText: 'Translate the launch invitation' }).waitFor();
       if (Date.now() >= Date.parse('2026-12-05T00:00:00Z')) {
         await page.getByRole('button', { name: 'Roast my usage' }).click();
         assert.equal(await page.getByRole('button', { name: 'Analyze selected sessions' }).count(), 0);
@@ -155,8 +155,8 @@ test('browser demo handles imports without collector or third-party requests', {
       const greeting = 'Translate a one-line greeting', edit = 'Clean up typos in a sentence';
       const row = (name: string) => page.locator('.rank-row').filter({ hasText: name });
       for (const name of [greeting, edit]) {
-        await row(name).click();
-        await page.getByRole('button', { name: 'Exclude conversation', exact: true }).click();
+        assert.equal(await row(name).getAttribute('aria-expanded'), 'false');
+        await page.getByRole('button', { name: 'Exclude ' + name, exact: true }).click();
         await page.getByRole('list', { name: 'Excluded conversations' }).getByRole('button', { name: 'Restore ' + name }).waitFor();
         assert.equal(await row(name).count(), 0);
       }
@@ -201,6 +201,85 @@ test('browser demo handles imports without collector or third-party requests', {
         assert.equal(url.origin, origin);
         assert.ok(!url.pathname.startsWith('/api/'));
       }
+    } finally { await browser.close(); }
+  } finally { await server.close(); }
+});
+
+test('exclusion preserves period shares, recalculation is optional and a missing cycle can be adjusted in place', { timeout: 45_000 }, async () => {
+  const port = await localPort();
+  const server = await preview({ mode: 'browser-demo', build: { outDir: resolve('dist-demo') },
+    preview: { host: '127.0.0.1', port, strictPort: true } });
+  try {
+    const browser = await chromium.launch({ executablePath: process.env.ROAST_CHROMIUM || undefined, args: ['--no-sandbox'] });
+    try {
+      const page = await browser.newPage({ viewport: { width: 1360, height: 900 } });
+      await page.clock.setFixedTime(new Date('2026-12-05T12:15:00Z'));
+      await page.goto('http://127.0.0.1:' + port);
+      const button = (name: string) => page.getByRole('button', { name, exact: true });
+      await button('Settings').click();
+      const entry = (thread: string, day: string, count: number, parent: string | null = null) => ({
+        id: thread + day, at: Date.parse(day + 'T09:30:00Z'), thread, parent, origin: parent ? 'agents' : 'codex',
+        model: 'gpt-6.2-sol', effort: 'medium', speed: null, account: null, method: 'response', provenance: 'locally_observed',
+        tokens: { input: count, output: 0, cached: null, reasoning: null },
+      });
+      const events = [entry('alpha', '2026-12-05', 100), entry('alpha', '2026-12-04', 300), entry('alpha', '2026-11-20', 1000),
+        entry('beta', '2026-12-03', 400), entry('worker', '2026-12-05', 200, 'beta')];
+      await page.getByRole('dialog').locator('input[accept=".json,.jsonl"]').setInputFiles({ name: 'shares.json',
+        mimeType: 'application/json', buffer: Buffer.from(JSON.stringify({ version: 1, events, quotas: [] })) });
+      await page.getByText('Import saved in this browser.').waitFor();
+      await button('Close settings').click(); await button('By conversation').click();
+      const alpha = page.locator('#thread-alpha'), beta = page.locator('#thread-beta');
+      const rankShare = (row: typeof alpha) => row.locator('.rank-value small').innerText();
+      const day = (label: string) => page.getByRole('group', { name: 'Observed token usage' })
+        .getByRole('button', { name: new RegExp('^' + label + ',') });
+      const caption = page.locator('.chart-value');
+      assert.equal(await button('Full period').getAttribute('aria-pressed'), 'true');
+      assert.equal(await rankShare(alpha), '40%'); assert.equal(await rankShare(beta), '60%');
+      assert.equal(await beta.getAttribute('aria-expanded'), 'false');
+      await button('Exclude Untitled conversation · beta').click();
+      assert.equal(await rankShare(alpha), '40%');
+      assert.equal(await alpha.locator('.rank-bar i').evaluate(el => (el as HTMLElement).style.width), '40%');
+      await page.getByRole('list', { name: 'Excluded conversations' }).getByText('600 tokens · 60% of period total').waitFor();
+      await alpha.click();
+      await page.locator('.rank-detail').getByText(/40% of period total \(1,000 tokens\)/).waitFor();
+      await day('Dec 4').hover(); await caption.getByText('Dec 4 · 300 tokens · 30% of period total').waitFor();
+      assert.ok((await day('Dec 4').locator('.bar-track').boundingBox())!.height >= 200);
+      await day('Dec 3').focus(); await caption.getByText('Dec 3 · 0 tokens · 0% of period total').waitFor();
+      await day('Dec 2').focus(); await caption.getByText('Dec 2 · No recorded activity').waitFor();
+      await page.getByText('View daily values', { exact: true }).click();
+      await page.getByRole('row').filter({ has: page.getByRole('cell', { name: 'Dec 4', exact: true }) }).getByRole('cell', { name: '30%' }).waitFor();
+      await page.getByText('View daily values', { exact: true }).click();
+      await button('Today').click(); assert.equal(await rankShare(alpha), '33.3%');
+      await button('30 days').click(); assert.equal(await rankShare(alpha), '70%');
+      await day('Dec 4').click(); await caption.getByText('Dec 4 · 300 tokens · 15% of period total').waitFor();
+      await button('7 days').click(); await button('Included only').click();
+      assert.equal(await alpha.locator('.rank-value strong').innerText(), '400');
+      assert.equal(await rankShare(alpha), '100%');
+      await day('Dec 4').focus(); await caption.getByText('Dec 4 · 300 tokens · 75% of included tokens').waitFor();
+      await button('Exclude Untitled conversation · alpha').click();
+      await page.getByText('All conversations with activity in this period are excluded.').waitFor();
+      assert.doesNotMatch(await page.locator('main').innerText(), /NaN|Infinity/);
+      await button('Restore Untitled conversation · alpha').click();
+      assert.equal(await rankShare(alpha), '100%');
+      await page.reload(); await button('By conversation').click();
+      assert.equal(await button('Included only').getAttribute('aria-pressed'), 'true');
+      assert.equal(await rankShare(alpha), '100%');
+      await button('Full period').click(); await button('Cycle').click();
+      const cycle = page.getByRole('region', { name: 'Activity cycle' });
+      await cycle.getByText('Showing the last 7 days').waitFor();
+      assert.equal(await page.locator('.day-column').count(), 7);
+      await button('Set cycle start').click(); await cycle.locator('input').fill('2026-12-04T00:00'); await button('Apply start').click();
+      await cycle.getByText('Start set on this device.').waitFor();
+      assert.equal(await page.locator('.day-column').count(), 2);
+      assert.equal(await rankShare(alpha), '66.7%');
+      await day('Dec 4').focus(); await caption.getByText('Dec 4 · 300 tokens · 50% of period total').waitFor();
+      await button('Roast my usage').click(); await button('Cycle').click();
+      await cycle.getByText('Start set on this device.').waitFor();
+      await page.reload(); await button('Cycle').click(); await cycle.getByText('Start set on this device.').waitFor();
+      await button('Back to dashboard').click(); await button('Cycle').click();
+      await button('Use automatic dates').click();
+      await cycle.getByText('Showing the last 7 days').waitFor();
+      assert.equal(await page.locator('.day-column').count(), 7);
     } finally { await browser.close(); }
   } finally { await server.close(); }
 });
@@ -253,8 +332,8 @@ test('dashboard shows daily bars, one-reading pace and the root conversation beh
   for (const [i, body] of fixture.files.entries()) await writeFile(join(sessions, 'rollout-' + i + '.jsonl'), body);
   await writeFile(join(dir, 'session_index.jsonl'), JSON.stringify({ id: fixture.root, thread_name: fixture.title }));
   const reset = Math.floor(at / 1000) + 4 * 86400;
-  const limits = (percent: number, extra: boolean) => ({ rateLimits: { limitId: 'codex',
-    secondary: { usedPercent: percent, windowDurationMins: 10080, resetsAt: reset } },
+  const limits = (percent: number, extra: boolean, resetsAt = reset) => ({ rateLimits: { limitId: 'codex',
+    secondary: { usedPercent: percent, windowDurationMins: 10080, resetsAt } },
     rateLimitsByLimitId: extra ? { 'review-only': { primary: { usedPercent: 87, windowDurationMins: 300, resetsAt: reset } } } : {} });
   await writeFile(limitFile, JSON.stringify(limits(50, true)));
   const port = await localPort(), origin = 'http://127.0.0.1:' + port;
@@ -275,6 +354,15 @@ test('dashboard shows daily bars, one-reading pace and the root conversation beh
       await page.getByRole('button', { name: 'Refresh', exact: true }).click();
       await page.getByLabel('56% used', { exact: true }).waitFor();
       assert.equal(await page.getByLabel('87% used').count(), 0);
+      await page.getByRole('button', { name: 'Cycle', exact: true }).click();
+      await page.getByText('Start estimated from the recorded reset and window length.').waitFor();
+      assert.equal(await page.locator('.token-bar').count(), 3);
+      await page.getByRole('button', { name: 'Set cycle start' }).click();
+      await page.getByRole('button', { name: 'Apply start' }).click();
+      await page.getByText('Start set on this device.').waitFor();
+      await writeFile(limitFile, JSON.stringify(limits(56, false, reset + 3600)));
+      await page.getByRole('button', { name: 'Refresh', exact: true }).click();
+      await page.getByText('Start estimated from the recorded reset and window length.').waitFor();
       await page.getByRole('button', { name: '7 days', exact: true }).click();
       const columns = page.getByRole('group', { name: 'Observed token usage' }).getByRole('button');
       assert.equal(await columns.count(), 7); assert.equal(await page.locator('.token-bar').count(), 3);
@@ -304,7 +392,7 @@ test('dashboard shows daily bars, one-reading pace and the root conversation beh
       await agent.getByRole('button', { name: fixture.title }).click();
       await page.getByRole('heading', { name: fixture.title, exact: true }).waitFor();
       assert.equal(await row.getAttribute('aria-expanded'), 'true');
-      await page.getByRole('button', { name: 'Exclude conversation', exact: true }).click();
+      await page.getByRole('button', { name: 'Exclude ' + fixture.title, exact: true }).click();
       await page.getByText('All conversations with activity in this period are excluded.').waitFor();
       await page.getByRole('button', { name: 'Restore ' + fixture.title, exact: true }).click();
       await page.getByText('Agent · Eastern routes · 7,400 tokens').waitFor();

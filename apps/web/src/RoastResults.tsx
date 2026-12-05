@@ -9,14 +9,14 @@ import { clock, formatDate, integer } from './format.ts';
 
 type Props = {
   usageTips: ReturnType<typeof findUsageTips>; automatic: boolean; connection?: ConnectionProps; scanning: boolean; hasEvents: boolean;
-  demo: boolean; results: ReturnType<typeof findRoasts>; limit: number; hasRange: boolean;
+  demo: boolean; results: ReturnType<typeof findRoasts>; limit: number;
   isAgent: (id: string) => boolean; rootOf: (id: string) => string; openConversation: (id: string) => void; readRequest?: ReadRequest;
   zone: string; threadLabel: (thread: string) => string; sessions: { id: string; label: string }[];
   collector: boolean; analyze: (threads: string[]) => Promise<number>; analyzeFiles: (files: File[]) => Promise<number>;
   clear: () => void; hasEvidence: boolean;
 };
 
-export function RoastResults({ usageTips, automatic, connection, scanning, hasEvents, demo, results, limit, hasRange, zone, threadLabel, rootOf, isAgent, openConversation, readRequest, sessions, collector, analyze, analyzeFiles, clear, hasEvidence }: Props) {
+export function RoastResults({ usageTips, automatic, connection, scanning, hasEvents, demo, results, limit, zone, threadLabel, rootOf, isAgent, openConversation, readRequest, sessions, collector, analyze, analyzeFiles, clear, hasEvidence }: Props) {
   const [selected, setSelected] = useState<string[]>([]);
   const [message, setMessage] = useState('');
   const [busy, setBusy] = useState(false);
@@ -90,9 +90,8 @@ export function RoastResults({ usageTips, automatic, connection, scanning, hasEv
           <ul>{tip.sources.map(source => <li key={source.id}><a href={source.url} target="_blank" rel="noreferrer">{source.scope}</a></li>)}</ul></details>
       </article>)}
     </> : <div className="card empty-roast"><Flame size={25}/>
-      <h2>{!hasRange ? 'Cycle start is unknown' : scanning ? 'Reading your conversations…' : !hasEvents ? 'No recorded activity in this period' : 'No supported tip for these records'}</h2>
-      <p>{!hasRange ? 'Choose another time range or add a reading with a known cycle start.'
-        : scanning ? 'Tips appear as soon as the local scan completes.' : !hasEvents ? 'Choose a period with activity, or check your Codex folder in Settings.' : 'The available records did not support a recommendation under the current catalog.'}</p>
+      <h2>{scanning ? 'Reading your conversations…' : !hasEvents ? 'No recorded activity in this period' : 'No supported tip for these records'}</h2>
+      <p>{scanning ? 'Tips appear as soon as the local scan completes.' : !hasEvents ? 'Choose a period with activity, or check your Codex folder in Settings.' : 'The available records did not support a recommendation under the current catalog.'}</p>
     </div>}
   </>;
 }

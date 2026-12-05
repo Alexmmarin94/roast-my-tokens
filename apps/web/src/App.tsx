@@ -1,10 +1,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Activity, ArrowLeft, ArrowRight, BarChart3, CalendarClock, ChevronDown, ChevronRight, Clock3, Database, EyeOff, Flame, Gauge, LayoutDashboard, Maximize, Minimize, RefreshCw, Settings2, Undo2 } from 'lucide-react';
+import { Activity, ArrowLeft, ArrowRight, BarChart3, CalendarClock, ChevronDown, ChevronRight, CircleMinus, Clock3, Database, EyeOff, Flame, Gauge, LayoutDashboard, Maximize, Minimize, RefreshCw, Settings2, Undo2 } from 'lucide-react';
 import { catalog, modelName, validateCatalog } from '../../../packages/policies/catalog.ts';
-import { currentQuotaWindows, estimatePace, latestWindows, periodInterval, periods, quotaSegment, rankings, tokenBuckets, within } from '../../../packages/domain/analytics.ts';
+import { activityBucketUnit, activityCycle, currentQuotaWindows, estimatePace, latestWindows, periodInterval, periods, quotaSegment, rankings, tokenBuckets, within } from '../../../packages/domain/analytics.ts';
 import type { Period } from '../../../packages/domain/analytics.ts';
 import { emptyData, importMetadata, mergeData, totalTokens } from '../../../packages/domain/data.ts';
-import type { Availability, Dataset, Quota } from '../../../packages/domain/data.ts';
+import type { Availability, Dataset, Quota, UsageEvent } from '../../../packages/domain/data.ts';
 import { conversationRoots } from '../../../packages/domain/conversations.ts';
 import type { ThreadContexts } from '../../../packages/domain/conversations.ts';
 import type { Rollout } from '../../../packages/adapters/rollout.ts';
@@ -15,6 +15,7 @@ import { demoAvailability, demoData, demoRequest, demoTasks } from '../../../fix
 import { Pace } from './Pace.tsx';
 import { QuotaWindows, readingTime } from './QuotaWindows.tsx';
 import { ActivityChart } from './Charts.tsx';
+import { CycleRange } from './CycleRange.tsx';
 import { Connection } from './Connection.tsx';
 import type { ConnectionProps } from './Connection.tsx';
 import type { AccountState } from '../../../packages/adapters/app-server.ts';
@@ -23,7 +24,7 @@ import { Settings } from './Settings.tsx';
 import { RoastResults } from './RoastResults.tsx';
 import { taskEvidence } from '../../../packages/domain/tasks.ts';
 import type { TaskEvidence } from '../../../packages/domain/tasks.ts';
-import { clock, coverageHours, decimal, formatDate, formatTokens, integer, pct, productLabels, until, windowLabel } from './format.ts';
+import { clock, coverageHours, decimal, formatDate, formatTokens, integer, pct, productLabels, tokenShare, until, windowLabel } from './format.ts';
 import { localData, readPreference, savedCollection, savePreference } from './storage.ts';
 
 type View = '/' | '/compact' | '/roast';
@@ -102,6 +103,8 @@ export default function App() {
   const [reserve, setReserve] = useState(() => readPreference('reserve', catalog.app_defaults.reserve_percentage_points));
   const [exclude, setExclude] = useState<string[]>(() => readPreference('excluded', []));
   const [showExcluded, setShowExcluded] = useState(false);
+  const [percentageBasis, setPercentageBasis] = useState<'full' | 'included'>(() => readPreference('percentageBasis', 'full'));
+  const [cycleStarts, setCycleStarts] = useState(() => readPreference<Record<string, { start: number; reset: number | null }>>('activityCycleStarts', {}) ?? {});
   const rankFocus = useRef<string | null>(null);
   useEffect(() => {
     if (!rankFocus.current) return;
@@ -245,20 +248,57 @@ export default function App() {
   const accountUnavailable = captureAccount && accountState && accountState !== 'connected' && accountState !== 'idle';
   const stale = Boolean(quota?.provenance === 'provider_reported'
     && (quota.source === 'session_log' || accountUnavailable || (!collection && offlineKnown) || now - quota.at > bundle.app_defaults.stale_after_seconds * 1000));
-  const cycleStart = quota?.reset && quota.reset > windowNow ? quota.start ?? inferredStart : null;
+  const savedWindows = allWindows.filter(row => row.reset != null && row.reset > windowNow && row.at <= windowNow + 5_000);
+  const cycleWindow = quota ?? allWindows.find(row => row.window === windowChoice)
+    ?? savedWindows.find(row => row.duration === 10080 && row.window.startsWith('codex:')) ?? savedWindows[0] ?? allWindows[0];
+  const cycleScope = JSON.stringify([mode, account ?? '', cycleWindow?.window ?? '']);
+  const currentReset = cycleWindow?.reset && cycleWindow.reset > windowNow ? cycleWindow.reset : null;
+  const customCycle = cycleStarts[cycleScope];
+  const cycle = activityCycle(cycleWindow, windowNow, zone, customCycle?.reset === currentReset ? customCycle.start : null,
+    !!cycleWindow && fixedWindows.includes(cycleWindow.account + '/' + cycleWindow.window), !!quota);
+  function setCycleStart(start: number | null) {
+    const next = { ...cycleStarts };
+    if (start == null) delete next[cycleScope];
+    else next[cycleScope] = { start, reset: currentReset };
+    setCycleStarts(next); savePreference('activityCycleStarts', next);
+  }
+  const cycleControl = <CycleRange key={cycleScope + '/' + currentReset} cycle={cycle} reading={cycleWindow} zone={zone} now={windowNow} onStart={setCycleStart}/>;
+  const periodDetail = (selected: Period) => selected === 'cycle' && cycle.source === 'recent'
+    ? 'Last 7 days · cycle dates unavailable' : periods.find(item => item.id === selected)?.detail;
   const segment = quota ? quotaSegment(accountQuotas, quota).map(row => fixed ? { ...row, semantics: 'fixed' as const, start: inferredStart } : row) : [];
   const pace = stale ? null : estimatePace(segment, windowNow, bundle.app_defaults, reserve);
-  const interval = periodInterval(period, windowNow, zone, cycleStart);
-  const roastInterval = periodInterval(roastPeriod, windowNow, zone, cycleStart);
+  const interval = periodInterval(period, windowNow, zone, cycle.start);
+  const roastInterval = periodInterval(roastPeriod, windowNow, zone, cycle.start);
+  const chartQuotas = period === 'cycle' && cycle.source !== 'recent' && cycleWindow
+    ? within(quota ? segment : quotaSegment(accountQuotas, cycleWindow), interval) : [];
   const contexts = useMemo(() => mode === 'demo' ? {} : { ...importContexts, ...(captureFiles && autoInsights ? insights.contexts : {}) }, [mode, importContexts, captureFiles, autoInsights, insights.contexts]);
   const roots = useMemo(() => conversationRoots(data.events, contexts), [data.events, contexts]);
   const rootOf = (id: string) => roots.get(id) ?? id;
-  const events = useMemo(() => data.events.filter(row => !exclude.includes(row.thread) && !exclude.includes(roots.get(row.thread) ?? row.thread)), [data.events, exclude, roots]);
-  const active = within(events, interval);
+  const excludedIds = useMemo(() => new Set(exclude), [exclude]);
+  const included = (row: UsageEvent) => !excludedIds.has(row.thread) && !excludedIds.has(rootOf(row.thread));
+  const periodEvents = within(data.events, interval);
+  const active = exclude.length ? periodEvents.filter(included) : periodEvents;
   const volume = active.reduce((sum, item) => sum + totalTokens(item), 0);
-  const buckets = tokenBuckets(active, interval, period, zone, mode === 'demo');
+  const fullVolume = exclude.length ? periodEvents.reduce((sum, item) => sum + totalTokens(item), 0) : volume;
+  const denominator = percentageBasis === 'included' ? volume : fullVolume;
+  const shareLabel = percentageBasis === 'included' ? 'included tokens' : 'period total';
+  const excludedVolume = fullVolume - volume;
+  const showExcludedMix = percentageBasis === 'full' && excludedVolume > 0;
+  const bucketUnit = activityBucketUnit(period, cycle, cycleWindow, windowNow);
+  const buckets = tokenBuckets(periodEvents, interval, period, zone, mode === 'demo', { unit: bucketUnit, include: exclude.length ? included : undefined });
   const rankRows = rankings(active, rank, roots);
-  const hasExcludedActivity = !rankRows.length && exclude.length > 0 && within(data.events, interval).length > 0;
+  const hasExcludedActivity = !rankRows.length && periodEvents.length > 0;
+  const originalTokens = new Map<string, number>();
+  if (rank === 'thread' && showExcluded && excludedIds.size) {
+    for (const event of periodEvents) {
+      const root = rootOf(event.thread);
+      if (excludedIds.has(root)) originalTokens.set(root, (originalTokens.get(root) ?? 0) + totalTokens(event));
+      // Older exclusions can name an agent whose parent has since become known.
+      if (event.thread !== root && excludedIds.has(event.thread)) {
+        originalTokens.set(event.thread, (originalTokens.get(event.thread) ?? 0) + totalTokens(event));
+      }
+    }
+  }
   const rankLimit = showAll ? rankRows.length : compact ? 3 : 5;
   const visibleRanks = rankRows.slice(0, rankLimit).map((row, index) => ({ row, index }));
   if (rank === 'thread' && opened && !showAll) {
@@ -271,7 +311,7 @@ export default function App() {
   }, {})).sort((a, b) => b[1] - a[1]);
   const available = mode === 'demo' ? demoAvailability : captureAccount && collection?.status.modelsAt
     && now - collection.status.modelsAt < bundle.app_defaults.stale_after_seconds * 1000 ? collection.status.models : [];
-  const roastEvents = view === '/roast' ? within(events, roastInterval) : [];
+  const roastEvents = view === '/roast' ? within(data.events, roastInterval).filter(included) : [];
   const reviewedTasks = mode === 'demo' ? demoTasks(roastEvents) : [...(autoInsights && captureFiles ? insights.tasks : []), ...taskRecords];
   const findings = view === '/roast'
     ? findRoasts(bundle, roastEvents, reviewedTasks, available, windowNow, roastPeriod) : [];
@@ -432,6 +472,7 @@ export default function App() {
     setOfflineData(emptyData); setOfflineKnown(false);
     setCaptureFiles(false); setCaptureAccount(false); savePreference('captureFiles', false); savePreference('captureAccount', false);
     setImported(await localData('clear')); setExclusions([]); setTaskRecords([]); setSource('local');
+    setCycleStarts({}); savePreference('activityCycleStarts', {});
   }
   async function changeCatalog(file: File | null) {
     if (!file) {
@@ -476,8 +517,9 @@ export default function App() {
         <button className="text-button back-button" type="button" onClick={() => navigate(compact ? '/compact' : '/')}><ArrowLeft size={15}/> Back to dashboard</button>
         <section className="page-heading roast-heading"><div><div className="eyebrow"><Flame size={14}/> Usage review</div>
           <h1>Roast me<span>.</span></h1><p>Big settings, small tasks, and what to try next time.</p></div></section>
-        <section className="roast-controls card"><div><PeriodPicker value={roastPeriod} onChange={setRoastPeriod} roast/><span>{periods.find(item => item.id === roastPeriod)?.detail}</span></div></section>
-        <RoastResults demo={mode === 'demo'} results={findings} limit={roastLimit(roastPeriod)} hasRange={roastInterval != null}
+        <section className="roast-controls card"><div><PeriodPicker value={roastPeriod} onChange={setRoastPeriod} roast/><span>{periodDetail(roastPeriod)}</span></div>
+          {roastPeriod === 'cycle' && cycleControl}</section>
+        <RoastResults demo={mode === 'demo'} results={findings} limit={roastLimit(roastPeriod)}
           zone={zone} threadLabel={threadLabel} rootOf={rootOf} isAgent={isAgent} readRequest={privateMode ? undefined : readRequest} openConversation={openConversation} usageTips={usageTips} scanning={busy && captureFiles} hasEvents={roastEvents.length > 0}
           automatic={availableCollector && captureFiles && autoInsights} connection={availableCollector ? connection : undefined}
           sessions={roastSessions} collector={Boolean(availableCollector && collection?.status.scanAt)}
@@ -529,13 +571,18 @@ export default function App() {
               <button type="button" className="icon-btn collapse-toggle" onClick={() => setExpanded(!expanded)} aria-expanded={expanded} aria-controls="activity-content" aria-label={expanded ? 'Collapse usage chart' : 'Expand usage chart'}><ChevronDown size={17} className={expanded ? 'up' : ''}/></button>
             </div>
             <PeriodPicker value={period} onChange={setPeriod}/>
-            <div className="activity-total"><strong>{volume > 0 ? formatTokens(volume) : '—'}</strong><span>observed tokens</span></div>
-            <div id="activity-content"><ActivityChart compact={!expanded} key={period} buckets={buckets} quotas={segment} period={period} zone={zone} pace={pace}/></div>
-            {volume > 0 && <div className="product-activity">
+            {period === 'cycle' && cycleControl}
+            <div className="activity-total"><strong>{periodEvents.length || mode === 'demo' ? formatTokens(volume) : '—'}</strong>
+              <span>{excludedVolume > 0 ? 'included tokens · ' + integer.format(fullVolume) + ' in the full period' : 'observed tokens'}</span></div>
+            <div id="activity-content"><ActivityChart compact={!expanded} key={period} buckets={buckets} quotas={chartQuotas}
+              period={period} unit={bucketUnit} denominator={denominator} shareLabel={shareLabel} zone={zone} pace={pace}/></div>
+            {denominator > 0 && <div className="product-activity">
               <div className="activity-strip" aria-label="Observed token breakdown">
-                {activityProducts.map(([origin, count]) => <span key={origin} className={'product-' + origin} style={{ flexGrow: count }} title={`${productLabels[origin as keyof typeof productLabels]} · ${pct(count / volume * 100)} of tokens`}/>)}
+                {activityProducts.map(([origin, count]) => <span key={origin} className={'product-' + origin} style={{ flexGrow: count }} title={`${productLabels[origin as keyof typeof productLabels]} · ${tokenShare(count, denominator)} of ${shareLabel}`}/>)}
+                {showExcludedMix && <span className="product-excluded" style={{ flexGrow: excludedVolume }} title={'Excluded · ' + tokenShare(excludedVolume, fullVolume) + ' of period total'}/>}
               </div>
-              <div className="product-legend">{activityProducts.map(([key]) => <span key={key}><i className={'product-' + key}/>{productLabels[key as keyof typeof productLabels]}</span>)}</div>
+              <div className="product-legend">{activityProducts.map(([key]) => <span key={key}><i className={'product-' + key}/>{productLabels[key as keyof typeof productLabels]}</span>)}
+                {showExcludedMix && <span><i className="product-excluded"/>Excluded</span>}</div>
             </div>}
             {!expanded && <p className="helper">{sourceLabel}</p>}
           </section>
@@ -545,29 +592,42 @@ export default function App() {
                 <button aria-pressed={rank === 'model'} onClick={() => { setRank('model'); setOpened(null); setShowAll(false); }} type="button">By model</button>
                 <button aria-pressed={rank === 'thread'} onClick={() => { setRank('thread'); setOpened(null); setShowAll(false); }} type="button">By conversation</button>
               </div></div>
-            <div className="ranking-caption"><span>{periods.find(item => item.id === period)?.detail} · {sourceLabel}</span>
+            <div className="ranking-caption"><span>{periodDetail(period)} · {sourceLabel}</span>
               <div className="ranking-actions"><button id="toggle-titles" type="button" className="text-button privacy-toggle" aria-pressed={privateMode} aria-label={privateMode ? 'Show conversation titles' : 'Hide conversation titles'} onClick={() => setPrivate(!privateMode)}><EyeOff size={15}/>{rank === 'thread' && (privateMode ? 'Show titles' : 'Hide titles')}</button>
                 {rank === 'thread' && excludedConversations.length > 0 && <button id="toggle-excluded" type="button" className="text-button" aria-expanded={showExcluded} aria-controls="excluded-conversations" onClick={() => setShowExcluded(!showExcluded)}>
                   <Undo2 size={15}/> Restore excluded ({excludedConversations.length})
                 </button>}
               </div></div>
+            {(rank === 'thread' || excludedConversations.length > 0) && <div className="share-controls"><span>Share of</span>
+              <div className="segmented" role="group" aria-label="Percentage basis">
+                {(['full', 'included'] as const).map(basis => <button key={basis} type="button" aria-pressed={percentageBasis === basis}
+                  onClick={() => { setPercentageBasis(basis); savePreference('percentageBasis', basis); }}>
+                  {basis === 'full' ? 'Full period' : 'Included only'}</button>)}
+              </div></div>}
             {rank === 'thread' && excludedConversations.length > 0 && <ul id="excluded-conversations" aria-label="Excluded conversations" hidden={!showExcluded}>
-              {excludedConversations.map(id => <li key={id}><span>{threadLabel(id)}</span><button id={'restore-thread-' + id} type="button" className="text-button"
+              {excludedConversations.map(id => <li key={id}><span>{threadLabel(id)}
+                <small>{originalTokens.has(id) ? integer.format(originalTokens.get(id)!) + ' tokens · ' + tokenShare(originalTokens.get(id)!, fullVolume) + ' of period total'
+                  : 'No recorded activity in this period'}</small></span><button id={'restore-thread-' + id} type="button" className="text-button"
                 aria-label={'Restore ' + threadLabel(id)} onClick={() => {
                   rankFocus.current = 'thread-' + id;
                   setOpened(id); setExclusions(exclude.filter(thread => thread !== id));
                 }}><Undo2 size={14}/> Restore</button></li>)}
             </ul>}
             {rankRows.length ? <div className={rank === 'thread' ? 'ranking-list thread-ranking' : 'ranking-list'}>
-              {visibleRanks.map(({ row, index }) => <div className="rank-item" key={row.id}><button className="rank-row" id={rank === 'thread' ? 'thread-' + row.id : undefined} type="button" aria-expanded={opened === row.id}
+              {visibleRanks.map(({ row, index }) => <div className="rank-item" key={row.id}><div className="rank-line"><button className="rank-row" id={rank === 'thread' ? 'thread-' + row.id : undefined} type="button" aria-expanded={opened === row.id}
                 onClick={() => setOpened(opened === row.id ? null : row.id)}>
                 <span className="rank-index">{String(index + 1).padStart(2, '0')}</span>
                 <span className="rank-name"><strong>{rank === 'model' ? displayName(row.model, row.observedAt) : threadLabel(row.id)}</strong>
                   <small>{rank === 'thread' && !privateMode && contexts[row.id]?.project ? contexts[row.id].project + ' · ' : ''}{[...row.origins].map(origin => productLabels[origin]).join(' · ')}</small></span>
-                <span className="rank-bar" aria-hidden="true"><i style={{ width: pct(row.tokens / rankRows[0].tokens * 100) }}/></span>
-                <span className="rank-value"><strong>{formatTokens(row.tokens)}</strong><small>{pct(row.tokens / volume * 100)}</small></span><ChevronRight size={14} className={opened === row.id ? 'down' : ''}/>
+                <span className="rank-bar" aria-hidden="true"><i style={{ width: (denominator ? row.tokens / denominator * 100 : 0) + '%' }}/></span>
+                <span className="rank-value"><strong>{formatTokens(row.tokens)}</strong><small>{tokenShare(row.tokens, denominator)}</small></span><ChevronRight size={14} className={opened === row.id ? 'down' : ''}/>
               </button>
-              {opened === row.id && <div className="rank-detail"><p>{integer.format(row.tokens)} tokens across {row.count} records in this period.</p>
+              {rank === 'thread' && <button className="exclude-row" type="button" aria-label={'Exclude ' + threadLabel(row.id)} onClick={() => {
+                rankFocus.current = 'restore-thread-' + row.id;
+                setOpened(null); setShowExcluded(true); setExclusions([...exclude, row.id]);
+              }}><CircleMinus size={13}/> Exclude</button>}</div>
+              {opened === row.id && <div className="rank-detail"><p>{integer.format(row.tokens)} tokens across {row.count} records in this period.
+                {denominator > 0 && <> {tokenShare(row.tokens, denominator)} of {shareLabel} ({integer.format(denominator)} tokens).</>}</p>
                 {rank === 'thread' && <>
                   <h3>{threadLabel(row.id)}</h3>
                   <p>{!privateMode && contexts[row.id]?.project && <>Project · {contexts[row.id].project} · </>}Last activity {readingTime(row.observedAt, zone)}</p>
@@ -583,10 +643,6 @@ export default function App() {
                 </>}
                 <p>Effort · {[...row.effort].map(([key, value]) => `${key} (${formatTokens(value)})`).join(', ')}</p>
                 <p>Speed · {[...row.speed].map(([key, value]) => `${key} (${formatTokens(value)})`).join(', ')}</p>
-                {rank === 'thread' && <button className="button secondary" onClick={() => {
-                  rankFocus.current = 'restore-thread-' + row.id;
-                  setOpened(null); setShowExcluded(true); setExclusions([...exclude, row.id]);
-                }} type="button">Exclude conversation</button>}
               </div>}</div>)}
             </div> : <div className="ranking-empty"><span>{hasExcludedActivity ? 'All conversations with activity in this period are excluded.' : 'No usage recorded in this period.'}</span>
               {mode === 'local' && !hasExcludedActivity && <button className="text-button" type="button" onClick={() => setSettings(true)}>Add data <ArrowRight size={14}/></button>}</div>}

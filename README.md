@@ -21,7 +21,7 @@ RoastMyTokens has no app telemetry. Its roast rules run locally and send no prom
 
 The screenshots use a synthetic account and sessions in the local dashboard.
 
-![Weekly quota, daily pace, seven days of activity and an individual Restore button in the conversation ranking](docs/images/dashboard-demo.png)
+![Seven days of activity with Friday selected at 7,400 tokens and 45.8% of the weekly total. The conversation ranking shows one excluded conversation and both percentage settings.](docs/images/dashboard-demo.png)
 
 <details>
 <summary>See an example roast</summary>
@@ -52,6 +52,13 @@ Both desktop packages include their runtime and the official OpenAI Codex helper
 
 If no files appear, **Settings → Data sources → Choose Codex folder** lets you select a different local Codex home or its sessions folder. Signing in provides Codex account metadata. Conversation-level rankings and tips cover the sessions on this computer. ChatGPT web conversations are outside that source.
 
+## Explore your usage
+
+- **Top usage → By conversation** puts **Exclude** on each row. Hiding a conversation also hides its linked agents. Open **Restore excluded (N)** and choose **Restore** beside the conversation to bring it back.
+- **Full period** keeps the original percentages. If one chat used 400 of the week’s 1,000 observed tokens, it stays at 40% when you hide another chat. Choose **Included only** to divide by the tokens still visible. The ranking and chart use the same setting, and the app remembers your choice.
+- **Usage over time** shows one column per day in the 7-day and 30-day views. Hover, tap, or focus a column to see its exact token count and share of the selected period. A hatched mark means the device has no record for that day. A measured day with all its conversations excluded shows zero included tokens.
+- **Cycle** uses the selected quota window. When Codex supplies a reset and duration, the app can estimate the start and labels that estimate. With no usable dates, it shows the last seven days. Choose **Set cycle start** in the chart to enter your own date and time, or **Use automatic dates** to switch back. The roast uses the same cycle dates.
+
 ## Run from the terminal
 
 Use Node.js 24.12 or later. For live quota and account-specific models from a source build, install the Codex CLI or use the Codex app installed in Applications on your Mac. **Connect Codex** will offer to sign you in when needed.
@@ -81,11 +88,9 @@ Once connected, open **Roast me** and choose a period. The dashboard automatical
 
 Each finding names the conversation and links back to its usage breakdown. It shows what happened, why it matters, and what to try. For a recognized task, the example can display the actual request from that turn. For delegated work, the card identifies the parent conversation and the agent that supplied the example.
 
-Expand a row under **Top usage → By conversation** and choose **Exclude conversation**. Its name appears with a **Restore** button. To bring one back later, open **Restore excluded (N)** next to **Hide titles** and choose **Restore** on that conversation. Its linked agents return with it. Settings also lets you restore all exclusions at once.
-
 A matched task can yield a model, effort, or workflow suggestion. For other conversations, recorded input, output, or reasoning can support a practical tip. Open **How we got this tip** to see how the app linked the task, reasoning effort, and tokens. It is an experiment for next time. The app has not measured individual savings or tested the alternative’s quality.
 
-The roast uses the measured example. A translation can supply the number of source words, target language, model and effort. A delegation roast can quote the number of linked agents and their share of that conversation’s tokens. To get these headlines and the individual restore buttons on v0.5.x, install the current desktop app. [Desktop downloads](https://github.com/Alexmmarin94/roast-my-tokens/releases/latest)
+The roast uses the measured example. A translation can supply the number of source words, target language, model and effort. A delegation roast can quote the number of linked agents and their share of that conversation’s tokens.
 
 ## Browser demo build
 
@@ -109,7 +114,7 @@ Open the [demo on port 4174](http://127.0.0.1:4174). For development, `npm run d
 
 A weekly allowance has an even-use reference of 14.3 percentage points per day. At the end of day three, 50% used is 7.1 points above that reference. The comparison uses the duration and reset supplied by the provider. A session-log reading is historical and its comparison is dated to that reading.
 
-Seven-day and 30-day views show one selectable bar slot per local calendar day. A hatched mark means the device has no recorded activity for that day. Selecting a slot shows the exact observed total. The conversation ranking includes linked agent usage once and expands to show direct and delegated totals. An imported conversation appears alongside device data when the collector has no records for that thread. ChatGPT and Work appear in quota readings if the provider includes them in the reported limit. Product and conversation breakdowns for those services need a separate source. [Data coverage and local verification](docs/data-feasibility.md)
+The conversation ranking counts linked agent usage once. Expand a conversation to see direct and delegated totals. An imported conversation appears alongside device data when the collector has no records for that thread. ChatGPT and Work appear in quota readings if the provider includes them in the reported limit. Product and conversation breakdowns for those services need a separate source. [Data coverage and local verification](docs/data-feasibility.md)
 
 ## Work on the project
 

@@ -5,6 +5,11 @@ export const integer = new Intl.NumberFormat('en-US');
 export const decimal = new Intl.NumberFormat('en-US', { maximumFractionDigits: 1 });
 export const short = new Intl.NumberFormat('en-US', { notation: 'compact', maximumFractionDigits: 1 });
 export const pct = (number: number) => decimal.format(number) + '%';
+export function tokenShare(tokens: number, denominator: number) {
+  if (denominator <= 0) return '—';
+  const percentage = 100 * tokens / denominator;
+  return percentage > 0 && percentage < 0.1 ? '<0.1%' : pct(percentage);
+}
 export const formatTokens = (value: number) => short.format(value);
 export const productLabels: Record<Experience, string> = { codex: 'Codex', work: 'Work', chat: 'Chat', agents: 'Agents', unattributed: 'Unattributed' };
 export const formatDate = (at: number, zone: string, options: Intl.DateTimeFormatOptions) => new Intl.DateTimeFormat('en-US', { ...options, timeZone: zone }).format(at);

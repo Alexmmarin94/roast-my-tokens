@@ -115,11 +115,11 @@ jobs:
         run: |
           sha256sum *.dmg *.exe RoastMyTokens-catalog.json > SHA256SUMS.txt
           cat > "$RUNNER_TEMP/desktop-notes.md" <<'NOTES'
-          In **Top usage → By conversation**, choose **Restore excluded (N)** next to **Hide titles**. Each excluded conversation has its own **Restore** button, including conversations excluded in earlier versions. Restoring a conversation brings its linked agents back into the breakdown.
+          **Top usage** now has an **Exclude** button on every conversation row. **Full period** keeps the original percentage after exclusions. Choose **Included only** to recalculate shares across the conversations still shown. **Restore excluded** brings back individual conversations and their linked agents.
 
-          Roasts now use the example’s measurements. For the sample request “Translate to French: Your parcel is ready for collection,” the headline reads “You put GPT-6.2 Astra on high effort to translate 6 words into French. Did each word need its own interpreter?”
+          **Usage over time** gives the columns more room. Hover, tap, or focus a column for the exact token count and percentage. Seven-day and 30-day views show each day on the same scale.
 
-          **Upgrading from v0.5.x** — Install the desktop app for both changes. It picks up the official v0.5.1 catalog upgrade automatically and keeps custom catalogs selected. The standalone JSON is for catalog imports in v0.6.0 and later.
+          **Cycle** automatically uses the selected quota window’s dates and labels an estimated start. When dates are missing, it shows the last seven days. Use **Set cycle start** inside the chart to adjust the date. Install the desktop update to get these dashboard changes.
 
           **Mac (Apple silicon and Intel, macOS 13 or later)**
 

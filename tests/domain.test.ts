@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { calculatePace, DAY, estimatePace, HOUR, latestWindows, periodInterval, quotaSegment, rankings, tokenBuckets, within } from '../packages/domain/analytics.ts';
+import { activityBucketUnit, activityCycle, calculatePace, DAY, estimatePace, HOUR, latestWindows, periodInterval, quotaSegment, rankings, tokenBuckets, within } from '../packages/domain/analytics.ts';
 import { catalog, tariffScenario, validateCatalog } from '../packages/policies/catalog.ts';
 import { findRoasts } from '../packages/domain/roast.ts';
 import { importMetadata, totalTokens } from '../packages/domain/data.ts';
@@ -58,6 +58,50 @@ test('tokens aggregate by the observed period without counting cache or reasonin
   assert.equal(rows.filter(row => row.origin === 'agents').length, 1);
   assert.ok(rows.some(row => row.parent && row.origin === 'agents'));
   assert.ok(rankings(data.events, 'model')[0].tokens > rankings(rows, 'model')[0].tokens);
+});
+
+test('activity cycle identifies the source of its dates and only infers within the recorded window', () => {
+  const zone = 'Europe/Madrid';
+  const weekly = quotaFixture({ semantics: 'unknown', provenance: 'provider_reported', start: null, reset: when + 4 * DAY });
+  const inferred = { start: when - 3 * DAY, source: 'estimated' };
+  const recent = { start: periodInterval('week', when, zone, null)!.start, source: 'recent' };
+  assert.deepEqual(activityCycle(weekly, when, zone, null), inferred);
+  assert.deepEqual(activityCycle({ ...weekly, source: 'session_log', at: when - DAY }, when, zone, null), inferred);
+  assert.deepEqual(activityCycle(weekly, when, zone, null, true), { ...inferred, source: 'fixed' });
+  assert.equal(estimatePace([weekly], when, catalog.app_defaults, 5), null);
+  const start = when - 2 * DAY;
+  assert.deepEqual(activityCycle({ ...weekly, start }, when, zone, null), { start, source: 'recorded' });
+  assert.deepEqual(activityCycle({ ...weekly, start }, when, zone, when - HOUR), { start: when - HOUR, source: 'custom' });
+  assert.deepEqual(activityCycle({ ...weekly, semantics: 'sliding', duration: 300 }, when, zone, null), { start: when - 5 * HOUR, source: 'rolling' });
+  assert.deepEqual(activityCycle({ ...weekly, reset: null, start }, when, zone, null, false, true), { start, source: 'recorded' });
+  for (const candidate of [undefined, { ...weekly, reset: when }, { ...weekly, reset: null, start },
+    { ...weekly, at: when - 5 * DAY }, { ...weekly, at: when + HOUR }, { ...weekly, duration: null }]) {
+    assert.deepEqual(activityCycle(candidate, when, zone, when + DAY), recent);
+  }
+  assert.equal(activityBucketUnit('cycle', { start: when - HOUR, source: 'estimated' }, weekly, when), 'day');
+  assert.equal(activityBucketUnit('cycle', { start: when - 3 * HOUR, source: 'rolling' }, { ...weekly, duration: 300 }, when), 'hour');
+  assert.equal(activityBucketUnit('cycle', { start: when - 180 * DAY, source: 'custom' }, undefined, when), 'month');
+});
+
+test('clipped activity buckets preserve local boundaries and distinguish excluded measurements from gaps', () => {
+  const start = Date.parse('2026-12-01T11:15:00Z'), end = start + 3 * DAY;
+  const template = demoData(when, 'UTC').events[0];
+  const event = (thread: string, at: number, tokens: number) => ({ ...template, thread, at, tokens: { input: tokens, output: 0, cached: null, reasoning: null } });
+  const events = [event('keep', start - 1, 200), event('skip', start, 70), event('keep', start + 2 * DAY, 40),
+    event('skip', start + 2 * DAY, 90), event('keep', end, 100)];
+  const bins = tokenBuckets(events, { start, end }, 'cycle', 'Europe/Madrid', false, { unit: 'day', include: row => row.thread === 'keep' });
+  assert.deepEqual(bins.map(row => row.value), [0, null, 40, null]);
+  assert.equal(bins[0].start, start);
+  assert.equal(bins[0].end, Date.parse('2026-12-01T23:00:00Z'));
+  assert.equal(bins.at(-1)?.end, end);
+  const hours = tokenBuckets(events, { start, end: start + HOUR }, 'cycle', 'Europe/Madrid', false, { unit: 'hour' });
+  assert.equal(hours[0].end, Date.parse('2026-12-01T12:00:00Z'));
+  const months = tokenBuckets([], { start, end: Date.parse('2027-01-03T08:00:00Z') }, 'cycle', 'Europe/Madrid', false, { unit: 'month' });
+  assert.equal(months[1].start, Date.parse('2026-12-31T23:00:00Z'));
+  const halfHourFall = { start: Date.parse('2026-04-04T14:45:00Z'), end: Date.parse('2026-04-05T00:15:00Z') };
+  const transitions = tokenBuckets([], halfHourFall, 'cycle', 'Australia/Lord_Howe', false, { unit: 'hour' });
+  assert.ok(transitions.every((row, i) => row.end > row.start && row.start === (i ? transitions[i - 1].end : halfHourFall.start)));
+  assert.equal(transitions.at(-1)?.end, halfHourFall.end);
 });
 
 test('task roasts rank three daily and five longer-period tips by observed tokens', () => {

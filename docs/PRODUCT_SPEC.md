@@ -103,13 +103,14 @@ Use a dark default, optional light theme, readable figures, and a single accent.
 | Today | Local midnight to now, grouped hourly. |
 | 7 days | Today and the preceding six calendar days, grouped daily. |
 | 30 days | Today and the preceding 29 calendar days, grouped daily. |
-| Cycle | Known start of the selected quota cycle to now, with adaptive grouping. |
+| Cycle | From the recorded or estimated start of the selected quota window to now, with an editable start and adaptive grouping. |
 
 Store UTC and query half-open intervals `[start, end)`. Calculate boundaries in the chosen zone with daylight saving time. Default to Europe/Madrid and allow changes. The final bucket may be partial. In the roast, Day, Week, Month, and Cycle reuse these intervals. Label Month as `Last 30 days`.
 
-- For Cycle, plot observed quota percentage, observation markers, a dashed projection to reset, and a reference path for the remaining budget.
+- For Cycle, use a reported start, the stated rolling duration, or a start calculated from the recorded reset and duration. Label the source. If no dates can be established, show **Showing the last 7 days**. Offer **Set cycle start** in the chart and the roast. A custom start applies to that account, window and reset.
+- Plot observed tokens throughout Cycle. Show quota readings within the same interval when available. A recent-rate projection requires sufficient readings and confirmed fixed-window semantics.
 - For Today, show measured hourly increments. Where readings are sparse, represent the known span without implying a uniform hourly split.
-- For 7 and 30 days, use comparable daily units. Combine percentage-point deltas across cycles only when capacity and policy match, and label them as quota points used.
+- For 7 and 30 days, size all columns against the same token scale. On hover, focus or tap, show the selected day's exact tokens and share. Include both figures in the data table.
 - Split series when quota, plan, or policy changes. Use compatible tokens or credits when quota percentages cease to be comparable.
 - Begin history where evidence begins. Show gaps as gaps. Distinguish observed, estimated, and projected values visually and provide an accessible data table.
 
@@ -154,13 +155,15 @@ Split the series or flag a correction on an unexpected reset change, capacity ch
 
 The dashboard uses one time selector for charts and rankings. The roast starts with that period and can change it independently.
 
+**Full period** is the default percentage basis. Divide visible usage by all observed tokens in the interval, including excluded conversations. **Included only** divides by the visible total. Remember the choice locally and apply it to ranking bars, row details, product shares and the activity chart. Count each linked agent once. Display missing records as gaps. An observed day with all its usage excluded has zero visible tokens.
+
 ### By model
 
 Show name, relevant experience, usage, share of the comparable observed total, and a horizontal bar. Allow drill-down by reasoning and speed. Resolving a Chat alias to a technical model requires a verified, dated mapping.
 
 ### By conversation
 
-Show the short title or a private alias, experience, usage for the selected period, and its share. Details can show:
+Show a title or a private alias, experience, usage for the selected period, its share, and an **Exclude** button accessible from the collapsed row. Excluded conversations retain their original share in **Restore excluded** and can be restored individually. The expanded row can show the following details.
 
 - Recorded models, effort, and speed.
 - Usage in the selected period. Label lifetime totals separately.
@@ -426,7 +429,7 @@ Investigate an appropriately scoped ChatGPT web extension. Add optional configur
 | A08 | Quota windows are independent and token shares are visually separate. |
 | A09 | Parent and agent usage is counted once. Remainders and attribution conflicts are visible. |
 | A10 | Reimporting data or receiving repeated token events leaves totals unchanged. |
-| A11 | Conversation rankings use usage within the selected interval. |
+| A11 | Conversation and chart shares keep the original period total after exclusion. Switching to **Included only** recalculates both. |
 | A12 | Each roast contains a punchline, context, suggestion, and evidence, or explains why a finding could not be made. |
 | A13 | Conversation titles alone never justify a task judgment. |
 | A14 | API equivalents are clearly separate from paid subscription charges. |

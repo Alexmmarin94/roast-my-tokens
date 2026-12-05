@@ -1,8 +1,8 @@
 import { useState } from 'react';
 import { ChevronDown } from 'lucide-react';
-import type { estimatePace, Period } from '../../../packages/domain/analytics.ts';
+import type { BucketUnit, estimatePace, Period } from '../../../packages/domain/analytics.ts';
 import type { Quota } from '../../../packages/domain/data.ts';
-import { clock, formatDate, formatTokens, integer, pct } from './format.ts';
+import { clock, formatDate, formatTokens, integer, pct, tokenShare } from './format.ts';
 
 type Bucket = { start: number; end: number; value: number | null };
 function QuotaHistory({ quotas, zone, pace }: { quotas: Quota[]; zone: string; pace: ReturnType<typeof estimatePace> }) {
@@ -23,32 +23,47 @@ function QuotaHistory({ quotas, zone, pace }: { quotas: Quota[]; zone: string; p
   </table></details></div>;
 }
 
-export function ActivityChart({ buckets, quotas, period, zone, pace, compact }: {
-  buckets: Bucket[]; quotas: Quota[]; period: Period; zone: string; compact: boolean; pace: ReturnType<typeof estimatePace>;
+export function ActivityChart({ buckets, quotas, period, unit, zone, denominator, shareLabel, pace, compact }: {
+  buckets: Bucket[]; quotas: Quota[]; period: Period; unit: BucketUnit; zone: string; denominator: number; shareLabel: string;
+  compact: boolean; pace: ReturnType<typeof estimatePace>;
 }) {
   const [picked, setPicked] = useState<number | null>(null);
-  const max = Math.max(1, ...buckets.map(bucket => bucket.value ?? 0));
+  const peak = buckets.reduce((max, row) => Math.max(max, row.value ?? 0), 0);
   const active = buckets.find(bucket => bucket.start === picked);
-  const stamp = (at: number) => period === 'today' ? clock(at, zone) : formatDate(at, zone, { month: 'short', day: 'numeric' });
-  const value = (row: Bucket) => row.value == null ? 'No recorded activity' : integer.format(row.value) + ' tokens';
-  if (!buckets.length) return <p className="helper">{period === 'cycle' ? 'A known cycle start is needed to show daily activity.' : 'No activity recorded yet.'}</p>;
+  const frequency = unit === 'hour' ? 'Hourly' : unit === 'month' ? 'Monthly' : 'Daily';
+  const stamp = (at: number) => unit === 'hour' ? (period === 'cycle' ? formatDate(at, zone, { month: 'short', day: 'numeric' }) + ' ' : '') + clock(at, zone)
+    : formatDate(at, zone, unit === 'month' ? { month: 'short', year: 'numeric' } : { month: 'short', day: 'numeric' });
+  const tick = (at: number) => formatDate(at, zone, unit === 'hour' ? { hour: 'numeric', hourCycle: 'h23' }
+    : unit === 'month' ? { month: 'short' } : buckets.length <= 8 ? { weekday: 'short' } : { day: 'numeric' });
+  const tokens = (row: Bucket) => row.value == null ? 'No recorded activity' : integer.format(row.value) + ' tokens';
+  const detail = (row: Bucket) => row.value == null || !denominator ? tokens(row) : tokens(row) + ' · ' + tokenShare(row.value, denominator) + ' of ' + shareLabel;
+  const showTotals = buckets.length <= 8 && !compact;
+  const wide = buckets.length > 31;
+  if (!buckets.length) return <p className="helper">Activity will appear as this range elapses.</p>;
   return <div className={'activity-chart' + (compact ? ' short-chart' : '')}>
-    <div className="chart-caption"><span>{period === 'today' ? 'Hourly tokens' : 'Daily tokens'}</span>
-      <span className="chart-value" aria-live="polite">{active ? stamp(active.start) + ' · ' + value(active) : 'Peak · ' + formatTokens(Math.max(0, ...buckets.map(row => row.value ?? 0)))}</span></div>
-    <div className="daily-bars" role="group" aria-label="Observed token usage" style={{ gridTemplateColumns: 'repeat(' + buckets.length + ', minmax(0, 1fr))' }}>
+    <div className="chart-caption"><span>{frequency} tokens</span>
+      <span className="chart-value" aria-live="polite">{active ? stamp(active.start) + ' · ' + detail(active) : 'Peak · ' + formatTokens(peak)}</span></div>
+    <div className={'daily-bars' + (wide ? ' scroll-bars' : '')} role="group" aria-label="Observed token usage"
+      style={{ gridTemplateColumns: 'max-content repeat(' + buckets.length + ', minmax(' + (wide ? '10px' : '0') + ', 1fr))' }}>
+      <div className="bar-axis" aria-hidden="true"><div className="axis-track">
+        <span>{peak > 0 ? formatTokens(peak) : ''}</span><span>{peak > 1 ? formatTokens(Math.round(peak / 2)) : ''}</span><span>0</span>
+      </div><span className="bar-date">&nbsp;</span>{showTotals && <span className="bar-total">&nbsp;</span>}</div>
       {buckets.map((bucket, index) => {
         const label = buckets.length <= 8 || index === buckets.length - 1 || (index % Math.ceil(buckets.length / 5) === 0 && index < buckets.length - 2);
-        return <button type="button" className="day-column" key={bucket.start} aria-label={stamp(bucket.start) + ', ' + value(bucket)}
+        const description = stamp(bucket.start) + ', ' + detail(bucket);
+        return <button type="button" className="day-column" key={bucket.start} aria-label={description} title={description}
           aria-pressed={picked === bucket.start} onFocus={() => setPicked(bucket.start)} onPointerEnter={() => setPicked(bucket.start)} onClick={() => setPicked(bucket.start)}>
-          <span className="bar-track">{bucket.value == null ? <i className="no-record"/> : <i className="token-bar" style={{ height: Math.max(2, 100 * bucket.value / max) + '%' }}/>}</span>
-          <span className="bar-date">{label ? (period === 'today' ? formatDate(bucket.start, zone, { hour: 'numeric', hourCycle: 'h23' }) : formatDate(bucket.start, zone, buckets.length <= 8 ? { weekday: 'short' } : { day: 'numeric' })) : '\u00a0'}</span>
-          {buckets.length <= 8 && !compact && <span className="bar-total">{bucket.value == null ? '—' : formatTokens(bucket.value)}</span>}
+          <span className="bar-track">{bucket.value == null ? <i className="no-record"/> : <i className="token-bar"
+            style={{ height: bucket.value && peak ? 'max(2px, ' + (100 * bucket.value / peak) + '%)' : 0 }}/>}</span>
+          <span className="bar-date">{label ? tick(bucket.start) : '\u00a0'}</span>
+          {showTotals && <span className="bar-total">{bucket.value == null ? '—' : formatTokens(bucket.value)}</span>}
         </button>;
       })}
     </div>
     {buckets.some(row => row.value == null) && <span className="bar-key"><i aria-hidden="true"/> No recorded activity</span>}
-    {!compact && <details className="chart-table"><summary>View {period === 'today' ? 'hourly' : 'daily'} values <ChevronDown size={12}/></summary><table>
-      <thead><tr><th>Time</th><th>Observed tokens</th></tr></thead><tbody>{buckets.map(row => <tr key={row.start}><td>{stamp(row.start)}</td><td>{value(row)}</td></tr>)}</tbody></table></details>}
+    {!compact && <details className="chart-table"><summary>View {frequency.toLowerCase()} values <ChevronDown size={12}/></summary><table>
+      <thead><tr><th>Time</th><th>Observed tokens</th><th>Share of {shareLabel}</th></tr></thead><tbody>{buckets.map(row =>
+        <tr key={row.start}><td>{stamp(row.start)}</td><td>{tokens(row)}</td><td>{row.value == null ? '—' : tokenShare(row.value, denominator)}</td></tr>)}</tbody></table></details>}
     {period === 'cycle' && quotas.length > 0 && <details className="chart-table"><summary>Quota over time <ChevronDown size={12}/></summary><QuotaHistory quotas={quotas} zone={zone} pace={pace}/></details>}
   </div>;
 }
