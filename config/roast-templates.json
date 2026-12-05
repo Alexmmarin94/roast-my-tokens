@@ -14,7 +14,8 @@
     "task_kind": "short_translation",
     "task_label": "Short translation",
     "punchline": "You assembled a scientific committee for a quick translation.",
-    "fallback_without_quality_evaluation": "Try {available_alternative}. Supply the exact text, target locale, and tone, then ask for just the translation. A one-line greeting can usually start with a quick pass."
+    "fallback_without_quality_evaluation": "Try {available_alternative}. Supply the exact text, target locale, and tone, then ask for just the translation. A one-line greeting can usually start with a quick pass.",
+    "rationale": "A short translation has a clear target. You can compare a lower-effort attempt against the original before spending another high-effort turn."
   },
   {
     "id": "rocket_elevator",
@@ -57,7 +58,8 @@
     "task_kind": "copy_edit",
     "task_label": "Copy edit",
     "punchline": "You brought in a grand jury for a proofreading pass.",
-    "fallback_without_quality_evaluation": "Try {available_alternative}. Paste the sentence and ask it to fix only spelling and punctuation. Check the diff to catch any rewrite you did not ask for."
+    "fallback_without_quality_evaluation": "Try {available_alternative}. Paste the sentence and ask it to fix only spelling and punctuation. Check the diff to catch any rewrite you did not ask for.",
+    "rationale": "A spelling or punctuation fix has a small, checkable diff. A second reasoning pass adds value only if it catches a real error."
   },
   {
     "id": "naming_board",
@@ -74,7 +76,8 @@
     "task_kind": "label_change",
     "task_label": "UI label change",
     "punchline": "One label needed new copy. You convened a naming board.",
-    "fallback_without_quality_evaluation": "Try {available_alternative}. Give Codex the exact old and new labels plus the relevant component if you know it. Ask for the smallest edit and verify the label in the UI."
+    "fallback_without_quality_evaluation": "Try {available_alternative}. Give Codex the exact old and new labels plus the relevant component if you know it. Ask for the smallest edit and verify the label in the UI.",
+    "rationale": "The old and new labels give you an exact acceptance test. Reading the changed line is a quick way to check a lighter run."
   },
   {
     "id": "packing_crate",
@@ -91,7 +94,8 @@
     "task_kind": "format_conversion",
     "task_label": "Format conversion",
     "punchline": "You hired a moving crew to rearrange a few lines.",
-    "fallback_without_quality_evaluation": "Try {available_alternative} for a quick conversion, or use a local parser for repetitive conversions. Specify the target fields and verify that the row count and values match."
+    "fallback_without_quality_evaluation": "Try {available_alternative} for a quick conversion, or use a local parser for repetitive conversions. Specify the target fields and verify that the row count and values match.",
+    "rationale": "The requested format and row count give you a mechanical check. You can compare outputs before deciding how much reasoning this conversion needs."
   },
   {
     "id": "executive_retreat",
@@ -108,7 +112,8 @@
     "task_kind": "short_summary",
     "task_label": "Short summary",
     "punchline": "That little note got its own executive retreat.",
-    "fallback_without_quality_evaluation": "Try {available_alternative}. Paste the note, set the exact sentence or bullet limit, and ask it to keep decisions and next steps. Check that the summary adds no new claims."
+    "fallback_without_quality_evaluation": "Try {available_alternative}. Paste the note, set the exact sentence or bullet limit, and ask it to keep decisions and next steps. Check that the summary adds no new claims.",
+    "rationale": "A length limit and the source text let you check whether a short summary kept the important fact."
   },
   {
     "id": "search_party",
@@ -125,7 +130,8 @@
     "task_kind": "field_extraction",
     "task_label": "Field extraction",
     "punchline": "You launched a search party for information already sitting in the note.",
-    "fallback_without_quality_evaluation": "Try {available_alternative}. Name the exact fields and ask for an empty value when a field is missing. For repeat jobs, a local parser or search may be enough."
+    "fallback_without_quality_evaluation": "Try {available_alternative}. Name the exact fields and ask for an empty value when a field is missing. For repeat jobs, a local parser or search may be enough.",
+    "rationale": "A list of fields can be checked directly against the source. It gives you a practical test for a faster configuration."
   },
   {
     "id": "repeated_input",
@@ -140,7 +146,8 @@
     "scope": "Local workflow experiment based on observed token components.",
     "task_label": "Context carryover",
     "punchline": "Your conversation has started packing for the conversation.",
-    "fallback_without_quality_evaluation": "For the next phase of this conversation, write a handoff with the current decision, the relevant files, and one next step. Try it in a fresh thread and compare input use on a similar turn."
+    "fallback_without_quality_evaluation": "For the next phase of this conversation, write a handoff with the current decision, the relevant files, and one next step. Try it in a fresh thread and compare input use on a similar turn.",
+    "rationale": "Each follow-up can carry earlier material back into the model. A short handoff with only the files and decisions still in play gives the next turn less to reread."
   },
   {
     "id": "visible_output",
@@ -155,7 +162,8 @@
     "scope": "Local workflow experiment based on observed token components.",
     "task_label": "Answer length",
     "punchline": "Your answer could use a table of contents.",
-    "fallback_without_quality_evaluation": "When you only need a decision, ask for the verdict, one reason, and any blocker. Request the full walkthrough separately when you need it."
+    "fallback_without_quality_evaluation": "When you only need a decision, ask for the verdict, one reason, and any blocker. Request the full walkthrough separately when you need it.",
+    "rationale": "Long output can bury the decision you need. Capping the first answer lets you choose which part deserves a full walkthrough."
   },
   {
     "id": "reasoning",
@@ -170,7 +178,8 @@
     "scope": "Local workflow experiment based on observed token components.",
     "task_label": "Reasoning budget",
     "punchline": "The thinking cap has filed for overtime.",
-    "fallback_without_quality_evaluation": "Split planning from execution. Keep the careful pass for the hard decision. For a mechanical follow-up, try a lower effort setting if your picker offers it and run the same acceptance check."
+    "fallback_without_quality_evaluation": "Split planning from execution. Keep the careful pass for the hard decision. For a mechanical follow-up, try a lower effort setting if your picker offers it and run the same acceptance check.",
+    "rationale": "The log separates reasoning from the visible answer. A mechanical follow-up is a good place to test a smaller reasoning budget while keeping the same acceptance check."
   },
   {
     "id": "baseline",
@@ -185,7 +194,8 @@
     "scope": "Local workflow experiment based on observed token components.",
     "task_label": "Conversation benchmark",
     "punchline": "First place in your token budget. The trophy is more tokens.",
-    "fallback_without_quality_evaluation": "Use this conversation as a benchmark. On the next comparable request, name the deliverable and one acceptance check up front. Compare the next turn’s input and output with this record before changing models."
+    "fallback_without_quality_evaluation": "Use this conversation as a benchmark. On the next comparable request, name the deliverable and one acceptance check up front. Compare the next turn’s input and output with this record before changing models.",
+    "rationale": "This conversation used the most tokens in this period. That makes it the first place to run a small comparison before changing your defaults."
   },
   {
     "id": "workflow_debugging",
@@ -201,7 +211,8 @@
     "workflow_kind": "debugging",
     "task_label": "Debugging",
     "punchline": "The bug has a detective. Give the detective a witness.",
-    "fallback_without_quality_evaluation": "Start the next debugging turn with one failing example, the expected result, and the actual error. Ask for the smallest test that separates the two likeliest causes before requesting a patch."
+    "fallback_without_quality_evaluation": "Start the next debugging turn with one failing example, the expected result, and the actual error. Ask for the smallest test that separates the two likeliest causes before requesting a patch.",
+    "rationale": "A repeatable failure lets Codex eliminate explanations against the same evidence. It also gives you a direct check that the proposed fix worked."
   },
   {
     "id": "workflow_write_tests",
@@ -217,7 +228,8 @@
     "workflow_kind": "write_tests",
     "task_label": "Test writing",
     "punchline": "The tests are interviewing for quality assurance. Give them an audition.",
-    "fallback_without_quality_evaluation": "Give the next test request one normal input, one boundary case, and the behavior that must fail on the old code. Ask for the assertions before expanding the suite."
+    "fallback_without_quality_evaluation": "Give the next test request one normal input, one boundary case, and the behavior that must fail on the old code. Ask for the assertions before expanding the suite.",
+    "rationale": "An expected outcome for a failing case keeps generated tests tied to the behavior you care about."
   },
   {
     "id": "workflow_code_review",
@@ -233,7 +245,8 @@
     "workflow_kind": "code_review",
     "task_label": "Code review",
     "punchline": "The diff is in the witness box. Ask it a specific question.",
-    "fallback_without_quality_evaluation": "For the next review, name the behavior the patch must preserve. Ask for findings ordered by impact, each with a file location and a reproduction or test."
+    "fallback_without_quality_evaluation": "For the next review, name the behavior the patch must preserve. Ask for findings ordered by impact, each with a file location and a reproduction or test.",
+    "rationale": "Giving the reviewer the behavior to protect focuses its reading on regressions you could actually act on."
   },
   {
     "id": "workflow_short_translation",
@@ -249,7 +262,8 @@
     "workflow_kind": "short_translation",
     "task_label": "Translation brief",
     "punchline": "Your sentence needed a passport. Give it a destination.",
-    "fallback_without_quality_evaluation": "Name the target language, locale, and tone, then ask for just the translation. Keep any terms that must stay unchanged in a short list."
+    "fallback_without_quality_evaluation": "Name the target language, locale, and tone, then ask for just the translation. Keep any terms that must stay unchanged in a short list.",
+    "rationale": "Locale, tone and an explicit output format reduce the need for a second translation pass."
   },
   {
     "id": "workflow_copy_edit",
@@ -265,7 +279,8 @@
     "workflow_kind": "copy_edit",
     "task_label": "Copy editing",
     "punchline": "The red pen would like to know where its jurisdiction ends.",
-    "fallback_without_quality_evaluation": "Specify spelling, grammar, or tone and ask for only the edited passage. Use a diff when you want to check exactly what changed."
+    "fallback_without_quality_evaluation": "Specify spelling, grammar, or tone and ask for only the edited passage. Use a diff when you want to check exactly what changed.",
+    "rationale": "Naming the allowed edits makes an unintended rewrite easy to spot in a diff."
   },
   {
     "id": "workflow_label_change",
@@ -281,7 +296,8 @@
     "workflow_kind": "label_change",
     "task_label": "Interface copy",
     "punchline": "One button label. Keep the meeting to one button.",
-    "fallback_without_quality_evaluation": "Give the old and new labels, the screen, and a single acceptance check. Request only that change and inspect the resulting diff."
+    "fallback_without_quality_evaluation": "Give the old and new labels, the screen, and a single acceptance check. Request only that change and inspect the resulting diff.",
+    "rationale": "An exact replacement and a screen name keep an interface copy change small enough to verify directly."
   },
   {
     "id": "workflow_format_conversion",
@@ -297,7 +313,8 @@
     "workflow_kind": "format_conversion",
     "task_label": "Format conversion",
     "punchline": "Your table has a new outfit. Check that it kept its pockets.",
-    "fallback_without_quality_evaluation": "Specify the target columns or keys and one expected output row. Compare record counts before using the conversion."
+    "fallback_without_quality_evaluation": "Specify the target columns or keys and one expected output row. Compare record counts before using the conversion.",
+    "rationale": "A sample output row and record count expose dropped or rearranged data immediately."
   },
   {
     "id": "workflow_short_summary",
@@ -313,7 +330,8 @@
     "workflow_kind": "short_summary",
     "task_label": "Summarizing",
     "punchline": "The summary has a word budget. Give it the number.",
-    "fallback_without_quality_evaluation": "Name the intended reader, the maximum length, and the decision they need. Check the summary against the source before sharing."
+    "fallback_without_quality_evaluation": "Name the intended reader, the maximum length, and the decision they need. Check the summary against the source before sharing.",
+    "rationale": "The audience and length determine what belongs in the summary. Stating both provides a quick check on the result."
   },
   {
     "id": "workflow_field_extraction",
@@ -329,6 +347,23 @@
     "workflow_kind": "field_extraction",
     "task_label": "Field extraction",
     "punchline": "Your list has been subpoenaed. Specify which fields have to testify.",
-    "fallback_without_quality_evaluation": "Name the exact fields and what to return when a field is missing. Request one record per source item and check the count."
+    "fallback_without_quality_evaluation": "Name the exact fields and what to return when a field is missing. Request one record per source item and check the count.",
+    "rationale": "Named fields and a missing-value convention make the extracted records easy to check against their source."
+  },
+  {
+    "id": "agent_branches",
+    "version": "1.0.0",
+    "status": "active",
+    "source_ids": [
+      "S8"
+    ],
+    "verified_at": "2026-12-05",
+    "effective_from": "2026-12-04",
+    "effective_to": null,
+    "scope": "A local workflow experiment using explicitly linked agent activity.",
+    "task_label": "Delegated work",
+    "punchline": "Your side quests have their own payroll.",
+    "fallback_without_quality_evaluation": "Start the next comparable investigation with one agent and one question. Add another only for a separate question, then compare the combined tokens and the findings you actually used.",
+    "rationale": "Multiple agents can each read context and produce a separate answer. Their combined usage makes the handoffs worth reviewing."
   }
 ]

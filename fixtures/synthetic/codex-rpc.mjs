@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-import { existsSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { createInterface } from 'node:readline';
 
 const reset = Math.floor(Date.now() / 1000) + 3600;
@@ -15,6 +15,9 @@ const replies = {
 for await (const line of createInterface({ input: process.stdin })) {
   const request = JSON.parse(line);
   if (request.method === 'initialized') continue;
+  if (request.method === 'account/rateLimits/read' && process.env.ROAST_FIXTURE_LIMITS_FILE) {
+    console.log(JSON.stringify({ id: request.id, result: JSON.parse(readFileSync(process.env.ROAST_FIXTURE_LIMITS_FILE, 'utf8')) })); continue;
+  }
   const marker = process.env.ROAST_FIXTURE_LOGIN_MARKER;
   if (marker && request.method === 'account/read' && !existsSync(marker)) {
     console.log(JSON.stringify({ id: request.id, result: { account: null } })); continue;

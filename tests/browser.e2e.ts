@@ -115,7 +115,7 @@ test('production dashboard works across viewports with local and offline data', 
       await context.setOffline(true);
       await page.reload();
       await page.getByRole('heading', { name: 'Your usage.' }).waitFor();
-      await page.getByText('Outdated reading').waitFor();
+      await page.getByText('Last recorded quota', { exact: true }).waitFor();
       await context.setOffline(false);
       await page.getByRole('button', { name: 'Settings', exact: true }).click();
       await settings.getByText(/Local collector available/).waitFor();
@@ -221,4 +221,72 @@ test('one desktop connection uses the last recorded quota, completes sign-in and
       assert.doesNotMatch(metadata, /Local invitation draft|Nos vemos mañana|synthetic-login/);
     } finally { await browser.close(); }
   } finally { server.kill(); await ended; await rm(dir, { recursive: true, force: true, maxRetries: 3 }); }
+});
+
+test('dashboard shows daily bars, one-reading pace and the root conversation behind a delegated roast', { timeout: 55_000 }, async () => {
+  const { conversationWeek } = await import('../fixtures/synthetic/contracts.ts');
+  const dir = await mkdtemp(join(tmpdir(), 'roast-week-')), sessions = join(dir, 'sessions');
+  await mkdir(sessions);
+  const at = Date.now() - 15_000, fixture = conversationWeek(at), limitFile = join(dir, 'account.json');
+  for (const [i, body] of fixture.files.entries()) await writeFile(join(sessions, 'rollout-' + i + '.jsonl'), body);
+  await writeFile(join(dir, 'session_index.jsonl'), JSON.stringify({ id: fixture.root, thread_name: fixture.title }));
+  const reset = Math.floor(at / 1000) + 4 * 86400;
+  const limits = (percent: number, extra: boolean) => ({ rateLimits: { limitId: 'codex',
+    secondary: { usedPercent: percent, windowDurationMins: 10080, resetsAt: reset } },
+    rateLimitsByLimitId: extra ? { 'review-only': { primary: { usedPercent: 87, windowDurationMins: 300, resetsAt: reset } } } : {} });
+  await writeFile(limitFile, JSON.stringify(limits(50, true)));
+  const port = await localPort(), origin = 'http://127.0.0.1:' + port;
+  const child = spawn(process.execPath, ['apps/collector/server.ts', '--port', String(port), '--sessions-home', dir,
+    '--data-dir', join(dir, 'app'), '--codex-bin', resolve('fixtures/synthetic/codex-rpc.mjs')],
+  { env: { ...process.env, ROAST_FIXTURE_LIMITS_FILE: limitFile }, stdio: ['ignore', 'pipe', 'pipe'] });
+  const ended = new Promise(resolve => child.once('close', resolve));
+  try {
+    await new Promise<void>((ok, fail) => { child.stdout.once('data', () => ok()); child.once('error', fail); child.once('exit', () => fail(new Error('Collector exited before startup.'))); });
+    const browser = await chromium.launch({ executablePath: process.env.ROAST_CHROMIUM || undefined, args: ['--no-sandbox'] });
+    try {
+      const page = await browser.newPage({ viewport: { width: 1024, height: 650 } });
+      await page.goto(origin + '/compact'); await page.getByRole('button', { name: 'Connect Codex' }).click();
+      await page.getByLabel('50% used', { exact: true }).waitFor();
+      await page.getByText('7.1 points above the even-use baseline').waitFor();
+      await page.getByLabel('87% used').waitFor();
+      await writeFile(limitFile, JSON.stringify(limits(56, false)));
+      await page.getByRole('button', { name: 'Refresh', exact: true }).click();
+      await page.getByLabel('56% used', { exact: true }).waitFor();
+      assert.equal(await page.getByLabel('87% used').count(), 0);
+      await page.getByRole('button', { name: '7 days', exact: true }).click();
+      const columns = page.getByRole('group', { name: 'Observed token usage' }).getByRole('button');
+      assert.equal(await columns.count(), 7); assert.equal(await page.locator('.token-bar').count(), 3);
+      assert.equal(await page.locator('.no-record').count(), 4);
+      for (const bar of await page.locator('.token-bar').all()) {
+        const box = await bar.boundingBox(); assert.ok(box && box.width > 5 && box.height >= 2);
+      }
+      const day = columns.filter({ has: page.locator('.token-bar') }).first();
+      await day.focus(); await page.locator('.chart-value').getByText(/2,080 tokens/).waitFor();
+      await page.getByRole('button', { name: '30 days', exact: true }).click(); assert.equal(await columns.count(), 30);
+      await page.getByRole('button', { name: '7 days', exact: true }).click();
+      await page.getByRole('button', { name: 'By conversation' }).click();
+      assert.equal(await page.locator('.rank-row').count(), 1);
+      const row = page.getByRole('button').filter({ hasText: fixture.title });
+      await row.click();
+      await page.locator('.rank-detail').getByRole('heading', { name: fixture.title, exact: true }).waitFor();
+      await page.getByText('Agent · Eastern routes · 7,400 tokens').waitFor();
+      await page.getByText('Agent · Night handoffs · 4,600 tokens').waitFor();
+      await page.getByRole('button', { name: 'Read full request' }).click();
+      await page.locator('blockquote').getByText(fixture.opening, { exact: true }).waitFor();
+      await page.getByRole('button', { name: 'Roast my usage' }).click();
+      const agent = page.getByRole('article').filter({ has: page.getByRole('heading', { name: 'Your side quests have their own payroll.' }) });
+      await agent.getByText('2 linked agents accounted for 12,000 of this conversation’s 14,080 observed tokens (85%).').waitFor();
+      await agent.getByRole('heading', { name: 'Why this matters' }).waitFor();
+      const translation = page.getByRole('article').filter({ has: page.getByRole('heading', { name: /scientific committee/ }) });
+      await translation.getByText(fixture.task, { exact: true }).waitFor();
+      await agent.getByRole('button', { name: fixture.title }).click();
+      await page.getByRole('heading', { name: fixture.title, exact: true }).waitFor();
+      assert.equal(await row.getAttribute('aria-expanded'), 'true');
+      await page.getByRole('button', { name: 'Hide conversation titles' }).click();
+      await page.getByRole('button', { name: 'Roast my usage' }).click();
+      assert.doesNotMatch(await page.locator('main').innerText(), /weekend couriers|night dispatcher|parcel is ready for collection|Eastern routes/);
+      const metadata = await page.evaluate(async () => (await fetch('/api/data')).text());
+      assert.doesNotMatch(metadata, /weekend couriers|night dispatcher|parcel is ready for collection|Eastern routes/);
+    } finally { await browser.close(); }
+  } finally { child.kill(); await ended; await rm(dir, { recursive: true, force: true, maxRetries: 3 }); }
 });

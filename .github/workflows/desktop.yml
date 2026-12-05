@@ -112,6 +112,8 @@ jobs:
           cat > "$RUNNER_TEMP/desktop-notes.md" <<'NOTES'
           Choose **Connect Codex** on the dashboard to read local usage, recover conversation names, and generate tips automatically. The desktop app includes the official Codex helper for live quota and optional ChatGPT sign-in. If live quota is unavailable, the dashboard can show the last limit recorded in a local session.
 
+          The dashboard shows an even-use baseline from the first valid reading, with daily or hourly averages. Every day in the selected range has a chart slot. Top usage groups linked agents under their conversation. Each roast links to its example and explains the observation, rationale and suggested change. Use **Read full request** on a long excerpt to read the rest on your device.
+
           **Mac (Apple silicon and Intel, macOS 13 or later)**
 
           Download **RoastMyTokens-mac-universal.dmg**, open it, drag **RoastMyTokens** onto **Applications**, eject the disk image, then open the app from Applications. If you have the Mac ZIP from v0.3.0, use the new DMG.

@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { mkdtemp, mkdir, writeFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { DAY } from '../packages/domain/analytics.ts';
 import { zstdCompressSync } from 'node:zlib';
 import { parseRollout, selectRollouts, mergeRolloutEvents } from '../packages/adapters/rollout.ts';
 import { collectAccount, parseRateLimits } from '../packages/adapters/app-server.ts';
@@ -136,7 +137,7 @@ test('automatic analysis resolves renamed, database and request labels without s
     const index = join(dir, 'session_index.jsonl');
     await writeFile(index, '{"id":"one","thread_name":"Old name"}\n{"id":"one","thread_name":"Release invitation"}\n');
     const scan = createScanner(dir);
-    const basic = await scan(); basic.commit(); assert.deepEqual(basic.insights, { titles: {}, tasks: [] });
+    const basic = await scan(); basic.commit(); assert.deepEqual(basic.insights, { titles: {}, contexts: Object.create(null), tasks: [] });
     const detailed = await scan(true); detailed.commit();
     assert.deepEqual(detailed.insights.titles, { one: 'Release invitation', two: 'Stored conversation name', three: '¿Puedes traducir al inglés: Nos vemos mañana?' });
     assert.equal(detailed.insights.tasks.length, 3);
@@ -144,7 +145,7 @@ test('automatic analysis resolves renamed, database and request labels without s
     await writeFile(index, '{"id":"one","thread_name":"Renamed invitation"}\n');
     const changed = await scan(true);
     assert.equal(changed.rollouts.length, 0); assert.equal(changed.insights.titles.one, 'Renamed invitation');
-    assert.deepEqual((await scan()).insights, { titles: {}, tasks: [] });
+    assert.deepEqual((await scan()).insights, { titles: {}, contexts: Object.create(null), tasks: [] });
   } finally { await rm(dir, { recursive: true, force: true }); }
 });
 
@@ -157,4 +158,29 @@ test('response-item-only messages match their own turn and duplicate mirrors yie
   assert.equal(parseRollout(lines.map(row => JSON.stringify(row)).join('\n'), true).tasks[0]?.kind, 'write_tests');
   lines.splice(pos + 2, 0, { type: 'event_msg', payload: { type: 'user_message', message: 'Write unit tests for the invoice parser' } });
   assert.equal(parseRollout(lines.map(row => JSON.stringify(row)).join('\n'), true).tasks.length, 1);
+});
+
+test('resolves a parent outside the scanned period from Codex spawn edges and its full SQLite title', async () => {
+  const { conversationWeek } = await import('../fixtures/synthetic/contracts.ts');
+  const { DatabaseSync } = await import('node:sqlite');
+  const dir = await mkdtemp(join(tmpdir(), 'roast-parent-'));
+  try {
+    await mkdir(join(dir, 'sessions'));
+    const sample = conversationWeek(when), rows = sample.files[1].split('\n').map(line => JSON.parse(line));
+    rows[0].payload = { id: 'parcel-east', source: { subagent: 'review' } };
+    await writeFile(join(dir, 'sessions', 'rollout-worker.jsonl'), rows.map(row => JSON.stringify(row)).join('\n'));
+    const db = new DatabaseSync(join(dir, 'state_5.sqlite'));
+    db.exec('CREATE TABLE threads(id TEXT, title TEXT, first_user_message TEXT); CREATE TABLE thread_spawn_edges(child_thread_id TEXT, parent_thread_id TEXT)');
+    db.prepare('INSERT INTO thread_spawn_edges VALUES (?, ?)').run('parcel-east', sample.root);
+    db.prepare('INSERT INTO threads VALUES (?, ?, ?)').run(sample.root, sample.title, sample.opening);
+    db.close();
+    const scan = createScanner(dir);
+    await writeFile(join(dir, 'session_index.jsonl'), JSON.stringify({ id: sample.root, thread_name: 'Session December 5, 10:05' }));
+    const result = await scan(true, when - 3 * DAY);
+    assert.equal(result.insights.contexts['parcel-east'].parent, sample.root);
+    assert.equal(result.insights.titles[sample.root], sample.title);
+    assert.equal(await scan.requestText(sample.root, null), sample.opening);
+    assert.equal(await scan.requestText(sample.root, 'some-other-turn'), null);
+    await scan(false); assert.equal(await scan.requestText(sample.root, null), null);
+  } finally { await rm(dir, { recursive: true, force: true }); }
 });

@@ -15,7 +15,7 @@ import { createScanner } from './scan.ts';
 import { openStorage } from './storage.ts';
 
 
-async function requestedThreads(request: IncomingMessage): Promise<string[] | null> {
+async function requestedIds(request: IncomingMessage): Promise<string[] | null> {
   const chunks: Buffer[] = [];
   let size = 0;
   for await (const chunk of request) {
@@ -27,7 +27,7 @@ async function requestedThreads(request: IncomingMessage): Promise<string[] | nu
     const input: unknown = JSON.parse(Buffer.concat(chunks).toString('utf8'));
     if (!Array.isArray(input) || input.length === 0 || input.length > 20
       || input.some(id => typeof id !== 'string' || id.length === 0 || id.length > 120)) return null;
-    return [...new Set(input)];
+    return input;
   } catch { return null; }
 }
 
@@ -52,7 +52,7 @@ export function startCollector({ port, dist, dataDir, sessionsHome, codexBin, bu
     '.svg': 'image/svg+xml', '.png': 'image/png', '.webmanifest': 'application/manifest+json', '.woff2': 'font/woff2',
   };
   const status = { canChooseFolder: Boolean(chooseSessionsHome), files: 0, gaps: 0, scanAt: null as number | null, account: null as string | null, accountAt: null as number | null,
-    accountState: 'idle' as AccountState, accountError: false, models: [] as Availability[], modelsAt: null as number | null };
+    plan: null as string | null, workspace: null as string | null, accountState: 'idle' as AccountState, accountError: false, models: [] as Availability[], modelsAt: null as number | null };
   let scanRunning: Promise<Awaited<ReturnType<typeof scan>>['insights']> | null = null;
   let scanningDetails = false;
   let signingIn: Awaited<ReturnType<typeof startCodexLogin>> | null = null;
@@ -94,10 +94,10 @@ export function startCollector({ port, dist, dataDir, sessionsHome, codexBin, bu
           status.models = update.models;
           status.modelsAt = accountAttempt;
         }
-        Object.assign(status, { account: update.account, accountAt: quotas.length ? accountAttempt : null, accountState: quotas.length ? 'connected' : 'no_quota', accountError: !quotas.length });
+        Object.assign(status, { account: update.account, plan: update.plan, workspace: update.workspace, accountAt: quotas.length ? accountAttempt : null, accountState: quotas.length ? 'connected' : 'no_quota', accountError: !quotas.length });
         accountDelay = 90_000; retryAfter = 0;
       } catch (error) {
-        Object.assign(status, { accountState: error instanceof CodexError ? error.state : 'unavailable', accountError: true, account: null, models: [], modelsAt: null });
+        Object.assign(status, { accountState: error instanceof CodexError ? error.state : 'unavailable', accountError: true, account: null, accountAt: null, plan: null, workspace: null, models: [], modelsAt: null });
         retryAfter = Date.now() + accountDelay;
         accountDelay = Math.min(accountDelay * 2, 15 * 60_000);
       }
@@ -163,10 +163,15 @@ export function startCollector({ port, dist, dataDir, sessionsHome, codexBin, bu
           }
           return json(response, 200, { data: db.read(), status, selected: Boolean(folder) });
         }
+        if (path === '/api/request') {
+          const ids = await requestedIds(request);
+          if (!ids || ids.length > 2) return json(response, 400, { error: 'Select a conversation and optional turn.' });
+          return json(response, 200, { text: await scan.requestText(ids[0], ids[1] ?? null) });
+        }
         if (path === '/api/analyze') {
-          const threads = await requestedThreads(request);
+          const threads = await requestedIds(request);
           if (!threads) return json(response, 400, { error: 'Select up to 20 known sessions.' });
-          return json(response, 200, await scan.analyze(threads));
+          return json(response, 200, await scan.analyze([...new Set(threads)]));
         }
         if (path === '/api/clear') {
           if (scanRunning || accountRunning || startingLogin) return json(response, 409, { error: 'Collection is still running.' });
@@ -175,7 +180,7 @@ export function startCollector({ port, dist, dataDir, sessionsHome, codexBin, bu
           accountAttempt = 0;
           retryAfter = 0;
           accountDelay = 90_000;
-          Object.assign(status, { files: 0, gaps: 0, scanAt: null, account: null, accountAt: null, accountState: 'idle', accountError: false, models: [], modelsAt: null });
+          Object.assign(status, { files: 0, gaps: 0, scanAt: null, account: null, accountAt: null, plan: null, workspace: null, accountState: 'idle', accountError: false, models: [], modelsAt: null });
           return json(response, 200, { data: db.clear(), status });
         }
         return json(response, 404, { error: 'Unknown route.' });

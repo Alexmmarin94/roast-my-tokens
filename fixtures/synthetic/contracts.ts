@@ -50,3 +50,24 @@ export const serverRateFixture = {
     other: { limitId: 'other', primary: { usedPercent: 72.5, windowDurationMins: null, resetsAt: null } },
   },
 };
+
+export function conversationWeek(at: number) {
+  const day = 86_400_000, root = 'parcel-main';
+  const title = 'Investigate the parcel delivery bot and compare regional pickup schedules before changing the notification sent to weekend couriers';
+  const opening = 'We need to update the parcel delivery bot for weekend handoffs. ' +
+    'Keep the regional pickup windows visible to couriers and compare the old schedule with the new one. '.repeat(3) +
+    'The final handoff goes to the night dispatcher.';
+  const task = 'Translate to French: Your parcel is ready for collection.';
+  const parent = taskRolloutFixture(at - 2 * day, root, task);
+  parent.lines.splice(1, 0, { type: 'event_msg', timestamp: new Date(at - 2 * day).toISOString(),
+    payload: { type: 'user_message', kind: 'plain', message: opening } });
+  function worker(id: string, parentId: string, nickname: string, time: number, input: number) {
+    return [{ type: 'session_meta', payload: { id, session_id: root, cwd: '/repos/parcel-bot',
+      source: { subagent: { thread_spawn: { parent_thread_id: parentId, agent_nickname: nickname } } } } },
+    { type: 'event_msg', timestamp: new Date(time).toISOString(), payload: { type: 'token_usage_record', thread_id: id,
+      response_id: 'reply-' + id, turn_id: 'agent-turn', model: 'gpt-6.2-sol', usage: token(input, 200) } }]
+      .map(row => JSON.stringify(row)).join('\n');
+  }
+  return { root, title, opening, task, files: [parent.text(), worker('parcel-east', root, 'Eastern routes', at - day, 7200),
+    worker('parcel-night', 'parcel-east', 'Night handoffs', at, 4400)] };
+}

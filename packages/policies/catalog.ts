@@ -40,12 +40,12 @@ const rule = record.extend({
   quantitative_comparison_requires: z.array(id), roast_template_id: id,
   minimum_sessions: z.number().int().positive().optional(), minimum_token_share: z.number().min(0).max(1).optional(),
   high_efforts: z.array(id).min(1).optional(), alternative_efforts: z.array(id).min(1).optional(),
-  pattern: z.enum(['repeated_input', 'visible_output', 'reasoning', 'baseline']).optional(),
-  minimum_records: z.number().int().positive().optional(), minimum_tokens: z.number().int().positive().optional(),
+  pattern: z.enum(['repeated_input', 'visible_output', 'reasoning', 'baseline', 'agent_branches']).optional(),
+  minimum_agents: z.number().int().positive().optional(), minimum_records: z.number().int().positive().optional(), minimum_tokens: z.number().int().positive().optional(),
   lighter_models: z.record(id, z.array(id).min(1)).optional(),
 });
 const template = record.extend({
-  punchline: z.string(), spicy_punchline: z.string().optional(), fallback_without_quality_evaluation: z.string(),
+  rationale: z.string().min(1).optional(), punchline: z.string(), spicy_punchline: z.string().optional(), fallback_without_quality_evaluation: z.string(),
   workflow_kind: taskKind.optional(), task_kind: taskKind.optional(), task_label: z.string().min(1).optional(),
 });
 const bundleSchema = z.object({

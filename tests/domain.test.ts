@@ -160,3 +160,39 @@ test('practical advice uses the recorded turn at ordinary effort and has a measu
   assert.deepEqual(findUsageTips(catalog, ordinary, when, 3, false), []);
   assert.deepEqual(findUsageTips(catalog, [], when, 3), []);
 });
+
+test('one weekly reading compares daily use against elapsed allowance and resets invalidate it', async () => {
+  const { dailyPace, currentQuotaWindows } = await import('../packages/domain/analytics.ts');
+  const weekly = quotaFixture({ provenance: 'provider_reported', used: 50, start: null, reset: when + 4 * DAY, duration: 10080, window: 'codex:secondary:10080' });
+  const result = dailyPace(weekly, when)!;
+  assert.equal(result.per, 'day'); assert.equal(result.reference, 100 / 7);
+  assert.ok(Math.abs(result.comparison!.average! - 50 / 3) < 1e-8);
+  assert.ok(Math.abs(result.comparison!.difference - (50 - 300 / 7)) < 1e-8);
+  assert.equal(result.leftPerUnit, 12.5);
+  assert.ok(dailyPace({ ...weekly, used: 20 }, when)!.comparison!.difference < 0);
+  assert.equal(dailyPace({ ...weekly, semantics: 'sliding' }, when)!.comparison, null);
+  const five = { ...weekly, window: 'codex:primary:300', duration: 300, reset: when + 2 * HOUR };
+  assert.equal(dailyPace(five, when)!.per, 'hour');
+  assert.equal(dailyPace({ ...weekly, reset: when }, when), null);
+  const old = { ...five, at: when - HOUR };
+  assert.deepEqual(currentQuotaWindows([old, weekly], when, when, 300_000), [weekly]);
+  assert.deepEqual(currentQuotaWindows([weekly, five], when, when, 300_000), [five, weekly]);
+  assert.deepEqual(currentQuotaWindows([weekly], when, when + HOUR, 300_000), []);
+});
+
+test('explicit agent lineage groups owned activity once and identifies the conversation behind the advice', async () => {
+  const { conversationWeek } = await import('../fixtures/synthetic/contracts.ts');
+  const { parseRollout } = await import('../packages/adapters/rollout.ts');
+  const { conversationRoots } = await import('../packages/domain/conversations.ts');
+  const { findUsageTips } = await import('../packages/domain/roast.ts');
+  const sample = conversationWeek(when), files = sample.files.map(text => parseRollout(text, true, true));
+  const events = files.flatMap(file => file.events), roots = conversationRoots(events, {});
+  const [row] = rankings(events, 'thread', roots);
+  assert.equal(roots.get('parcel-night'), sample.root);
+  assert.equal(row.id, sample.root); assert.equal(row.threads.size, 3); assert.equal(row.tokens, 14080);
+  const tip = findUsageTips(catalog, events, when, 5, true, roots).find(tip => tip.id === 'R13')!;
+  assert.match(tip.observation, /2 linked agents accounted for 12,000 of this conversation’s 14,080/);
+  assert.equal(roots.get(tip.thread), sample.root);
+  assert.equal(parseRollout(sample.files[0], true, true, null).request, sample.opening);
+  assert.equal(parseRollout(sample.files[0], true, true, 'synthetic-task-turn').request, sample.task);
+});

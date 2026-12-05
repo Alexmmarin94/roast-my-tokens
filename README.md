@@ -9,7 +9,7 @@ A local-first dashboard for Codex usage, quota, and practical advice. Add a roas
 | Source | What RoastMyTokens reads | Where it goes |
 | --- | --- | --- |
 | Codex on this device | Session metadata, recorded quota windows, and model settings from local session files. | Usage and quota metadata go to local SQLite and the dashboard’s offline cache. Session-log quota is timestamped and labeled with an unknown account. |
-| Conversation names and automatic tips | Saved Codex names or a short preview of the first user request, plus user requests used to classify tasks. | Display names, previews, and task categories stay in memory. They are excluded from the usage database, offline cache, and metadata exports. |
+| Conversation names and automatic tips | Saved Codex names or a short preview of the first user request, plus user requests used to classify tasks. | Display names, project labels, agent names, task categories, and the request shown in a finding stay in memory. They are excluded from the usage database, offline cache, and metadata exports. |
 | Live account lookup | Account status, quota windows, and available models through the official Codex helper. | Codex contacts OpenAI. Sign-in opens in your browser and Codex manages its credentials. The app stores a salted account identifier with live readings. |
 | Browser demo | Sample sessions or files you choose to import. | Imports are processed in the browser. The demo has no account connection or automatic access to local folders. |
 
@@ -19,12 +19,14 @@ RoastMyTokens has no app telemetry. Its roast rules run locally and send no prom
 
 ## See it in action
 
-![RoastMyTokens dashboard in demo mode showing a weekly quota, token activity chart, usage rankings, and the roast button](docs/images/dashboard-demo.png)
+The screenshots use a synthetic account and sessions in the local dashboard.
+
+![Weekly quota, daily pace, seven calendar days of activity, and a conversation with two linked agents](docs/images/dashboard-demo.png)
 
 <details>
 <summary>See an example roast</summary>
 
-![An English RoastMyTokens recommendation showing observed effort, an available alternative, and the evidence behind the suggestion](docs/images/roast-demo.png)
+![A roast linking to the named conversation, the matching request, the reasoning behind the tip, and what to try next](docs/images/roast-demo.png)
 
 </details>
 
@@ -77,6 +79,8 @@ The browser can import Codex `.jsonl` files and RoastMyTokens metadata `.json` e
 
 Once connected, open **Roast me** and choose a period. The dashboard automatically rechecks the local sources while it is open. Day shows the top three distinct tips. Week, Month, and Cycle show the top five. If the app finds fewer supported tasks, it shows what it found.
 
+Each finding names the conversation and links back to its usage breakdown. It shows what happened, why it matters, and what to try. For a recognized task, the example can display the actual request from that turn. For delegated work, the card identifies the parent conversation and the agent that supplied the example.
+
 A matched task can yield a model, effort, or workflow suggestion. For other conversations, recorded input, output, or reasoning can support a practical tip. Open **How we got this tip** to see how the app linked the task, reasoning effort, and tokens. It is an experiment for next time. The app has not measured individual savings or tested the alternative’s quality.
 
 ## Browser demo build
@@ -96,10 +100,12 @@ Open the [demo on port 4174](http://127.0.0.1:4174). For development, `npm run d
 | --- | --- |
 | Quota | A provider or manual reading for one limit window. |
 | Observed tokens | Input plus output in visible sessions. Cached input and reasoning are subsets when recorded. |
-| Pace | A conditional forecast based on continuous readings from a fixed cycle. Confirm the window semantics in Settings when you know them. |
+| Pace | Mean percentage points used per day and the difference from an even-use baseline. Short windows use hourly units. A separate recent-rate forecast requires continuous readings and a confirmed fixed cycle. |
 | Roast | An experiment worth trying based on recorded effort and settings available in Codex. Individual savings and quality require separate evidence. |
 
-The ranking prefers collector data when both the collector and imports are available, so overlapping sessions are counted once. ChatGPT and Work appear in quota readings if the provider includes them in the reported limit. Product and conversation breakdowns for those services need a separate source. [Data coverage and local verification](docs/data-feasibility.md)
+A weekly allowance has an even-use reference of 14.3 percentage points per day. At the end of day three, 50% used is 7.1 points above that reference. The comparison uses the duration and reset supplied by the provider. A session-log reading is historical and its comparison is dated to that reading.
+
+Seven-day and 30-day views show one selectable bar slot per local calendar day. A hatched mark means the device has no recorded activity for that day. Selecting a slot shows the exact observed total. The conversation ranking includes linked agent usage once and expands to show direct and delegated totals. An imported conversation appears alongside device data when the collector has no records for that thread. ChatGPT and Work appear in quota readings if the provider includes them in the reported limit. Product and conversation breakdowns for those services need a separate source. [Data coverage and local verification](docs/data-feasibility.md)
 
 ## Work on the project
 

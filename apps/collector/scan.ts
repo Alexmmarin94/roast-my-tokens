@@ -1,4 +1,4 @@
-import { conversationTitles } from './titles.ts';
+import { conversationTitles, storedOpening } from './titles.ts';
 import { createReadStream } from 'node:fs';
 import { lstat, opendir } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -6,6 +6,7 @@ import { createZstdDecompress } from 'node:zlib';
 import { createInterface } from 'node:readline';
 import { createRolloutParser, selectRollouts } from '../../packages/adapters/rollout.ts';
 import type { Rollout } from '../../packages/adapters/rollout.ts';
+import type { ThreadContexts } from '../../packages/domain/conversations.ts';
 import type { TaskEvidence } from '../../packages/domain/tasks.ts';
 
 async function* rolloutFiles(dir: string, unreadable: () => void): AsyncGenerator<string> {
@@ -20,14 +21,17 @@ async function* rolloutFiles(dir: string, unreadable: () => void): AsyncGenerato
   }
 }
 
-async function parseFile(path: string, inspectTasks = false, readNames = false) {
-  const parser = createRolloutParser(inspectTasks, readNames);
+async function parseFile(path: string, inspectTasks = false, readNames = false, requestedTurn?: string | null) {
+  const parser = createRolloutParser(inspectTasks, readNames, requestedTurn);
   const file = createReadStream(path);
   const zipped = path.endsWith('.zst');
   const stream = zipped ? file.pipe(createZstdDecompress()) : file;
   if (zipped) file.on('error', error => stream.destroy(error));
   try {
-    for await (const line of createInterface({ input: stream, crlfDelay: Infinity })) parser.push(line);
+    for await (const line of createInterface({ input: stream, crlfDelay: Infinity })) {
+      parser.push(line);
+      if (requestedTurn !== undefined && parser.requestedText != null) break;
+    }
     return parser.result();
   } finally { file.destroy(); if (zipped) stream.destroy(); }
 }
@@ -35,8 +39,12 @@ async function parseFile(path: string, inspectTasks = false, readNames = false) 
 export function createScanner(root: string) {
   const cache = new Map<string, { signature: string; rollout: Rollout }>();
   const persisted = new Map<string, Rollout>();
+  let allowRequests = false;
+  let allowedThreads = new Set<string>();
+  const pendingRequests = new Map<string, Promise<string | null>>();
   let selectedPaths = new Map<string, string>();
   async function scan(inspectTasks = false, since = 0) {
+    if (!inspectTasks) allowRequests = false;
     const paths = new Set<string>();
     let errors = 0;
     for (const dir of ['sessions', 'archived_sessions']) {
@@ -72,9 +80,22 @@ export function createScanner(root: string) {
     }));
     const changed = chosen.filter(rollout => persisted.get(rollout.thread!) !== rollout);
     const recent = inspectTasks ? chosen.filter(rollout => rollout.events.some(event => event.at >= since)) : [];
-    const titles = await conversationTitles(root, new Set(recent.map(rollout => rollout.thread!)));
-    for (const rollout of recent) if (rollout.preview && !titles.has(rollout.thread!)) titles.set(rollout.thread!, rollout.preview);
-    return { insights: { titles: Object.fromEntries(titles), tasks: recent.flatMap(item => {
+    const byId = new Map(chosen.map(item => [item.thread!, item]));
+    const relevant = new Set(recent.map(item => item.thread!));
+    const contexts: ThreadContexts = Object.create(null);
+    for (const id of relevant) {
+      const info = byId.get(id)?.context;
+      if (info) contexts[id] = { ...info };
+      if (info?.parent) relevant.add(info.parent);
+    }
+    const titles = await conversationTitles(root, relevant, contexts);
+    for (const id of relevant) {
+      const preview = byId.get(id)?.preview;
+      if (preview && !titles.has(id)) titles.set(id, preview);
+    }
+    allowedThreads = relevant;
+    allowRequests = inspectTasks;
+    return { insights: { titles: Object.fromEntries(titles), contexts, tasks: recent.flatMap(item => {
       const turns = new Set(item.events.filter(event => event.at >= since && event.turn).map(event => event.turn));
       return item.tasks.filter(task => turns.has(task.turn));
     }) },
@@ -102,5 +123,20 @@ export function createScanner(root: string) {
     return { tasks, scanned };
   }
 
-  return Object.assign(scan, { analyze });
+  async function requestText(id: string, turn: string | null) {
+    if (!allowRequests || !allowedThreads.has(id)) return null;
+    const file = selectedPaths.get(id);
+    if (!file || !(await lstat(file).catch(() => null))?.isFile()) return turn === null ? storedOpening(root, id) : null;
+    const key = JSON.stringify([file, id, turn]);
+    let pending = pendingRequests.get(key);
+    if (!pending) {
+      pending = parseFile(file, true, true, turn).then(entry => allowRequests && entry.thread === id
+        ? entry.request ?? (turn === null && !entry.context.isAgent ? storedOpening(root, id) : null) : null)
+        .finally(() => pendingRequests.delete(key));
+      pendingRequests.set(key, pending);
+    }
+    return pending;
+  }
+
+  return Object.assign(scan, { analyze, requestText });
 }

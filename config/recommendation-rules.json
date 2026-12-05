@@ -203,6 +203,33 @@
     "minimum_tokens": 1500
   },
   {
+    "id": "R13",
+    "version": "1.0.0",
+    "status": "active",
+    "source_ids": [
+      "S8"
+    ],
+    "verified_at": "2026-12-05",
+    "effective_from": "2026-12-04",
+    "effective_to": null,
+    "scope": "Local workflow experiment based on observed token components.",
+    "required_evidence": [
+      "observed_token_components"
+    ],
+    "exclude_if": [
+      "missing_required_components"
+    ],
+    "alternative_strategy": "suggest_workflow_experiment",
+    "quality_claim_without_evaluation": "not_evaluated",
+    "quantitative_comparison_requires": [],
+    "roast_template_id": "agent_branches",
+    "pattern": "agent_branches",
+    "minimum_records": 2,
+    "minimum_tokens": 3000,
+    "minimum_agents": 2,
+    "minimum_token_share": 0.5
+  },
+  {
     "id": "R11",
     "version": "1.0.0",
     "status": "active",

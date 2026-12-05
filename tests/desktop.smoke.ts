@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { taskRolloutFixture } from '../fixtures/synthetic/contracts.ts';
+import { conversationWeek } from '../fixtures/synthetic/contracts.ts';
 import { readdirSync } from 'node:fs';
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -25,10 +25,12 @@ test('installed app opens its own local dashboard with demo mode absent', { time
   try {
     const sessionsHome = join(profile, 'codex-home');
     await mkdir(join(sessionsHome, 'sessions'), { recursive: true });
-    const fixture = taskRolloutFixture(Date.now() - 10_000, 'smoke-thread');
-    fixture.row('event_msg', { type: 'token_count', info: null, rate_limits: { secondary: { used_percent: 67, window_minutes: 10080, resets_at: Math.floor(Date.now() / 1000) + 3600 } } });
-    await writeFile(join(sessionsHome, 'sessions', 'rollout-test.jsonl'), fixture.text());
-    await writeFile(join(sessionsHome, 'session_index.jsonl'), JSON.stringify({ id: 'smoke-thread', thread_name: 'Synthetic release invitation' }));
+    const at = Date.now() - 15_000, fixture = conversationWeek(at);
+    const rate = { type: 'event_msg', timestamp: new Date(at).toISOString(), payload: { type: 'token_count', info: null,
+      rate_limits: { secondary: { used_percent: 67, window_minutes: 10080, resets_at: Math.floor(at / 1000) + 4 * 86400 } } } };
+    for (const [index, body] of fixture.files.entries()) await writeFile(join(sessionsHome, 'sessions', 'rollout-' + index + '.jsonl'),
+      index === 0 ? body + JSON.stringify(rate) + '\n' : body);
+    await writeFile(join(sessionsHome, 'session_index.jsonl'), JSON.stringify({ id: fixture.root, thread_name: fixture.title }));
     const exe = appExecutable();
     const helper = process.platform === 'win32' ? join(dirname(exe), 'resources', 'codex', 'codex.exe')
       : process.platform === 'darwin' ? join(dirname(exe), '..', 'Resources', 'codex', 'codex') : undefined;
@@ -50,9 +52,14 @@ test('installed app opens its own local dashboard with demo mode absent', { time
       await window.getByRole('button', { name: 'Close settings' }).click();
       await window.getByLabel('67% used').waitFor();
       await window.getByRole('button', { name: 'By conversation' }).click();
-      await window.getByRole('button', { name: /Synthetic release invitation/ }).waitFor();
+      assert.equal(await window.locator('.day-column').count(), 7);
+      assert.equal(await window.locator('.token-bar').count(), 3);
+      await window.getByRole('button').filter({ hasText: fixture.title }).click();
+      await window.getByText('Agent · Night handoffs · 4,600 tokens').waitFor();
       await window.getByRole('button', { name: 'Roast my usage' }).click();
       await window.getByRole('heading', { name: 'You assembled a scientific committee for a quick translation.' }).waitFor();
+      await window.getByText(fixture.task, { exact: true }).waitFor();
+      await window.getByText('2 linked agents accounted for 12,000 of this conversation’s 14,080 observed tokens (85%).').waitFor();
     } finally { await desktop.close(); }
   } finally { await rm(profile, { recursive: true, force: true, maxRetries: 3 }); }
 });

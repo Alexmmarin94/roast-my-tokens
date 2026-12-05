@@ -1,13 +1,19 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Activity, ArrowDownRight, ArrowLeft, ArrowRight, BarChart3, CalendarClock, ChevronDown, ChevronRight, Clock3, Database, EyeOff, Flame, Gauge, LayoutDashboard, Maximize, Minimize, RefreshCw, Settings2 } from 'lucide-react';
+import { Activity, ArrowLeft, ArrowRight, BarChart3, CalendarClock, ChevronDown, ChevronRight, Clock3, Database, EyeOff, Flame, Gauge, LayoutDashboard, Maximize, Minimize, RefreshCw, Settings2 } from 'lucide-react';
 import { catalog, modelName, validateCatalog } from '../../../packages/policies/catalog.ts';
-import { estimatePace, latestWindows, periodInterval, periods, quotaSegment, rankings, tokenBuckets, within } from '../../../packages/domain/analytics.ts';
+import { currentQuotaWindows, estimatePace, latestWindows, periodInterval, periods, quotaSegment, rankings, tokenBuckets, within } from '../../../packages/domain/analytics.ts';
 import type { Period } from '../../../packages/domain/analytics.ts';
 import { emptyData, importMetadata, mergeData, totalTokens } from '../../../packages/domain/data.ts';
 import type { Availability, Dataset, Quota } from '../../../packages/domain/data.ts';
+import { conversationRoots } from '../../../packages/domain/conversations.ts';
+import type { ThreadContexts } from '../../../packages/domain/conversations.ts';
+import type { Rollout } from '../../../packages/adapters/rollout.ts';
+import { RequestExcerpt } from './RequestExcerpt.tsx';
 import { parseRollout, selectRollouts } from '../../../packages/adapters/rollout.ts';
 import { findRoasts, findUsageTips, findWorkflowTips, roastLimit } from '../../../packages/domain/roast.ts';
 import { demoAvailability, demoData, demoTasks } from '../../../fixtures/synthetic/demo.ts';
+import { Pace } from './Pace.tsx';
+import { QuotaWindows, readingTime } from './QuotaWindows.tsx';
 import { ActivityChart } from './Charts.tsx';
 import { Connection } from './Connection.tsx';
 import type { ConnectionProps } from './Connection.tsx';
@@ -21,10 +27,10 @@ import { clock, coverageHours, decimal, formatDate, formatTokens, integer, pct, 
 import { localData, readPreference, savedCollection, savePreference } from './storage.ts';
 
 type View = '/' | '/compact' | '/roast';
-type Status = { files: number; gaps: number; scanAt: number | null; account: string | null; accountAt: number | null;
+type Status = { plan?: string | null; workspace?: string | null; files: number; gaps: number; scanAt: number | null; account: string | null; accountAt: number | null;
   accountState: AccountState; canChooseFolder: boolean; accountError: boolean; models: Availability[]; modelsAt: number | null };
-type Insights = { titles: Record<string, string>; tasks: TaskEvidence[] };
-const noInsights: Insights = { titles: {}, tasks: [] };
+type Insights = { contexts: ThreadContexts; titles: Record<string, string>; tasks: TaskEvidence[] };
+const noInsights: Insights = { contexts: {}, titles: {}, tasks: [] };
 type Collection = { data: Dataset; status: Status; insights?: Insights; selected?: boolean };
 const browserDemo = import.meta.env.MODE === 'browser-demo';
 const route = (): View => location.pathname === '/compact' ? '/compact' : location.pathname === '/roast' ? '/roast' : '/';
@@ -78,6 +84,9 @@ export default function App() {
   const [roastPeriod, setRoastPeriod] = useState<Period>('week');
   const [insights, setInsights] = useState<Insights>(noInsights);
   const [importTitles, setImportTitles] = useState<Record<string, string>>({});
+  const importedFiles = useRef(new Map<string, File>());
+  const [importContexts, setImportContexts] = useState<ThreadContexts>({});
+  const focusConversation = useRef<string | null>(null);
   const [collectorState, setCollectorState] = useState<'checking' | 'offline' | 'ready'>('checking');
   const [loginUrl, setLoginUrl] = useState<string | null>(null);
   const [autoInsights, setAutoInsights] = useState(() => readPreference('autoInsights', false));
@@ -202,7 +211,8 @@ export default function App() {
   const realData = useMemo(() => {
     const collected = collection?.data ?? offlineData;
     const merged = mergeData(imported, { ...collected, events: [] });
-    return { ...merged, events: collected.events.length ? collected.events : imported.events };
+    const collectedThreads = new Set(collected.events.map(event => event.thread));
+    return { ...merged, events: [...collected.events, ...imported.events.filter(event => !collectedThreads.has(event.thread))] };
   }, [imported, collection, offlineData]);
   const data = mode === 'demo' ? demo : realData;
   const windowNow = mode === 'demo' ? Math.max(now, demoClock + 1) : now;
@@ -212,8 +222,15 @@ export default function App() {
   const account = accounts.includes(accountChoice) ? accountChoice
     : accounts.find(id => id === liveAccount) ?? (captureAccount && accounts.includes(logAccount) ? logAccount : undefined) ?? data.quotas.reduce<Quota | undefined>((latest, item) => !latest || item.at >= latest.at ? item : latest, undefined)?.account;
   const accountQuotas = data.quotas.filter(item => item.account === account);
-  const windows = latestWindows(accountQuotas);
-  const quota = windows.find(row => row.window === windowChoice) ?? windows[0];
+  const allWindows = latestWindows(accountQuotas);
+  const currentWindows = currentQuotaWindows(accountQuotas, captureAccount && account === liveAccount
+    ? collection?.status.accountAt ?? null : null, windowNow, bundle.app_defaults.stale_after_seconds * 1000, mode === 'demo');
+  const manual = allWindows.filter(row => row.provenance === 'user_entered' && (row.reset == null || row.reset > windowNow));
+  const windows = currentWindows.length ? currentWindows : manual;
+  const quota = windows.find(row => row.window === windowChoice) ?? windows.find(row => row.duration === 10080 && (mode === 'demo' || row.window.startsWith('codex:'))) ?? windows[0];
+  const historyWindows = !quota ? allWindows : [];
+  const pastPace = historyWindows.find(row => row.duration === 10080 && row.reset && row.reset > windowNow)
+    ?? historyWindows.find(row => row.duration && row.reset && row.reset > windowNow);
   const fixedKey = quota?.provenance === 'provider_reported' && !quota.source && quota.reset && quota.duration ? quota.account + '/' + quota.window : null;
   const fixed = fixedKey != null && fixedWindows.includes(fixedKey);
   const inferredStart = fixed && quota?.reset && quota.duration ? quota.reset - quota.duration * 60_000 : null;
@@ -223,15 +240,16 @@ export default function App() {
   const cycleStart = quota?.reset && quota.reset > windowNow ? quota.start ?? inferredStart : null;
   const segment = quota ? quotaSegment(accountQuotas, quota).map(row => fixed ? { ...row, semantics: 'fixed' as const, start: inferredStart } : row) : [];
   const pace = stale ? null : estimatePace(segment, windowNow, bundle.app_defaults, reserve);
-  const shortLimit = windows.find(row => row !== quota && row.duration === 300 && row.reset != null && row.reset > windowNow
-    && (row.used >= 90 || row.used >= (quota?.used ?? 0) + 10));
   const interval = periodInterval(period, windowNow, zone, cycleStart);
   const roastInterval = periodInterval(roastPeriod, windowNow, zone, cycleStart);
-  const events = useMemo(() => data.events.filter(row => !exclude.includes(row.thread)), [data.events, exclude]);
+  const contexts = useMemo(() => mode === 'demo' ? {} : { ...importContexts, ...(captureFiles && autoInsights ? insights.contexts : {}) }, [mode, importContexts, captureFiles, autoInsights, insights.contexts]);
+  const roots = useMemo(() => conversationRoots(data.events, contexts), [data.events, contexts]);
+  const rootOf = (id: string) => roots.get(id) ?? id;
+  const events = useMemo(() => data.events.filter(row => !exclude.includes(row.thread) && !exclude.includes(roots.get(row.thread) ?? row.thread)), [data.events, exclude, roots]);
   const active = within(events, interval);
   const volume = active.reduce((sum, item) => sum + totalTokens(item), 0);
-  const buckets = expanded ? tokenBuckets(active, interval, period, zone, mode === 'demo') : [];
-  const rankRows = rankings(active, rank);
+  const buckets = tokenBuckets(active, interval, period, zone, mode === 'demo');
+  const rankRows = rankings(active, rank, roots);
   const rankLimit = showAll ? rankRows.length : compact ? 3 : 5;
   const activityProducts = Object.entries(active.reduce<Partial<Record<keyof typeof productLabels, number>>>((products, row) => {
     products[row.origin] = (products[row.origin] ?? 0) + totalTokens(row);
@@ -255,16 +273,48 @@ export default function App() {
     if (privateMode) return alias(id);
     const row = conversations.get(id);
     const title = (captureFiles && autoInsights ? insights.titles[id] : undefined) ?? importTitles[id] ?? row?.title;
-    return title || (row ? `${row.origins.has('agents') ? 'Agent session' : 'Conversation'} · ${formatDate(row.observedAt, zone, { month: 'short', day: 'numeric' })}, ${clock(row.observedAt, zone)}` : alias(id));
+    if (title) return title;
+    const info = contexts[id];
+    if (info?.agent) return info.agent;
+    const kind = info?.isAgent || row?.origins.has('agents') ? 'Unlinked agent' : 'Untitled conversation';
+    return [kind, info?.project, id.slice(-8)].filter(Boolean).join(' · ');
   };
+  const readRequest = useCallback(async (id: string, turn: string | null) => {
+    if (privateMode || mode === 'demo') return null;
+    if (availableCollector && autoInsights && captureFiles) {
+      const response = await fetch('/api/request', { method: 'POST', credentials: 'same-origin', cache: 'no-store',
+        headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(turn ? [id, turn] : [id]) });
+      if (response.ok) {
+        const { text } = await response.json();
+        if (typeof text === 'string') return text;
+      }
+    }
+    const file = importedFiles.current.get(id);
+    return file ? parseRollout(await file.text(), true, true, turn).request : null;
+  }, [privateMode, mode, availableCollector, autoInsights, captureFiles]);
+  function openConversation(id: string) {
+    const root = rootOf(id);
+    setRank('thread'); setOpened(root); setShowAll(true); setPeriod(roastPeriod); focusConversation.current = root;
+    navigate(compact ? '/compact' : '/');
+  }
+  useEffect(() => {
+    if (view === '/roast' || focusConversation.current == null) return;
+    document.getElementById('thread-' + focusConversation.current)?.focus();
+    focusConversation.current = null;
+  }, [view]);
+  const isAgent = (id: string) => Boolean(contexts[id]?.isAgent || conversations.get(id)?.origins.has('agents'));
   const slots = roastLimit(roastPeriod) - findings.length;
   const workflows = view === '/roast' && mode === 'local' && slots > 0 ? findWorkflowTips(bundle, roastEvents, reviewedTasks, windowNow, findings.map(tip => tip.kind)).slice(0, slots) : [];
   const usageTips = [...workflows, ...(view === '/roast' && mode === 'local' && workflows.length < slots
-    ? findUsageTips(bundle, roastEvents, windowNow, slots - workflows.length, !findings.length && !workflows.length) : [])];
+    ? findUsageTips(bundle, roastEvents, windowNow, slots - workflows.length, !findings.length && !workflows.length, roots) : [])];
   const roastSessions = view === '/roast' ? rankings(roastEvents, 'thread').slice(0, 60).map(row => ({ id: row.id, label: threadLabel(row.id) })) : [];
   const status = collection?.status;
-  const updatedAt = quota?.at ?? status?.scanAt;
-  const sourceLabel = mode === 'demo' ? 'Simulated data' : (collection?.data.events.length || offlineData.events.length) ? (!collection && offlineKnown ? 'Last saved sessions' : 'Sessions on this device') : imported.events.length ? 'Imported metadata' : 'No sessions imported';
+  const updatedAt = quota?.at ?? historyWindows[0]?.at ?? status?.scanAt;
+  const supplement = useMemo(() => {
+    const seen = new Set((collection?.data ?? offlineData).events.map(event => event.thread));
+    return seen.size > 0 && imported.events.some(event => !seen.has(event.thread));
+  }, [collection, offlineData, imported.events]);
+  const sourceLabel = mode === 'demo' ? 'Simulated data' : supplement ? 'Device sessions and imports' : (collection?.data.events.length || offlineData.events.length) ? (!collection && offlineKnown ? 'Last saved sessions' : 'Sessions on this device') : imported.events.length ? 'Imported metadata' : 'No sessions imported';
   const displayName = (id: string | null, observedAt: number) => modelName(bundle, id, observedAt, available.find(model => model.id === id)?.name);
 
   function storeTaskRecords(records: TaskEvidence[]) {
@@ -280,15 +330,20 @@ export default function App() {
     return storeTaskRecords(taskEvidence.array().parse((await response.json()).tasks));
   }
 
+  function rememberFiles(selected: Rollout[], files: Map<Rollout, File>) {
+    setImportTitles(previous => ({ ...previous, ...Object.fromEntries(selected.filter(row => row.preview).map(row => [row.thread!, row.preview!])) }));
+    setImportContexts(previous => ({ ...previous, ...Object.fromEntries(selected.map(row => [row.thread!, row.context])) }));
+    for (const row of selected) if (row.thread && files.has(row)) importedFiles.current.set(row.thread, files.get(row)!);
+  }
   async function analyzeFiles(files: File[]) {
     if (files.length > 20) throw new Error('Select up to 20 session files at a time.');
-    const candidates = [];
+    const candidates = new Map<Rollout, File>();
     for (const file of files) {
       if (!file.name.toLowerCase().endsWith('.jsonl') || file.size > 64 * 1024 * 1024) throw new Error('Select plain Codex JSONL session files up to 64 MB.');
-      candidates.push(parseRollout(await file.text(), true, true));
+      candidates.set(parseRollout(await file.text(), true, true), file);
     }
-    const selected = selectRollouts(candidates);
-    setImportTitles(previous => ({ ...previous, ...Object.fromEntries(selected.filter(row => row.preview).map(row => [row.thread!, row.preview!])) }));
+    const selected = selectRollouts([...candidates.keys()]);
+    rememberFiles(selected, candidates);
     const normalized = selected.flatMap(rollout => rollout.events);
     if (normalized.length) {
       setImported(await localData({ version: 1, events: normalized, quotas: selected.flatMap(rollout => rollout.quotas) }));
@@ -298,7 +353,7 @@ export default function App() {
   }
 
   async function importFiles(files: File[]) {
-    const rollouts = [];
+    const rollouts = new Map<Rollout, File>();
     let incoming = emptyData;
     let gaps = 0;
     for (const file of files) {
@@ -307,17 +362,17 @@ export default function App() {
       if (file.name.toLowerCase().endsWith('.jsonl')) {
         const rollout = parseRollout(body, true, true);
         if (!rollout.thread) throw new Error('One of the files does not contain a recognizable Codex session.');
-        rollouts.push(rollout);
+        rollouts.set(rollout, file);
         gaps += rollout.gaps;
       } else {
         try { incoming = mergeData(incoming, importMetadata(JSON.parse(body))); }
         catch { throw new Error('Import a RoastMyTokens metadata export in JSON format.'); }
       }
     }
-    const selected = selectRollouts(rollouts);
+    const selected = selectRollouts([...rollouts.keys()]);
     incoming = mergeData(incoming, { version: 1, events: selected.flatMap(rollout => rollout.events), quotas: selected.flatMap(rollout => rollout.quotas) });
     if (!incoming.events.length && !incoming.quotas.length) throw new Error('No usable readings were found in the selected files.');
-    setImportTitles(previous => ({ ...previous, ...Object.fromEntries(selected.filter(row => row.preview).map(row => [row.thread!, row.preview!])) }));
+    rememberFiles(selected, rollouts);
     storeTaskRecords(selected.flatMap(rollout => rollout.tasks));
     setImported(await localData(incoming)); setSource('local'); setNow(Date.now());
     if (gaps) setNotice(`${gaps} imported records have partial coverage.`);
@@ -355,7 +410,7 @@ export default function App() {
   async function clearData() {
     if (availableCollector) setCollection(await collectorRequest('clear', 'POST'));
     await savedCollection('clear');
-    changeInsights(false); setImportTitles({}); setLoginUrl(null);
+    changeInsights(false); setImportTitles({}); setImportContexts({}); importedFiles.current.clear(); setLoginUrl(null);
     setOfflineData(emptyData); setOfflineKnown(false);
     setCaptureFiles(false); setCaptureAccount(false); savePreference('captureFiles', false); savePreference('captureAccount', false);
     setImported(await localData('clear')); setExclusions([]); setTaskRecords([]); setSource('local');
@@ -405,7 +460,7 @@ export default function App() {
           <h1>Roast me<span>.</span></h1><p>Big settings, small tasks, and what to try next time.</p></div></section>
         <section className="roast-controls card"><div><PeriodPicker value={roastPeriod} onChange={setRoastPeriod} roast/><span>{periods.find(item => item.id === roastPeriod)?.detail}</span></div></section>
         <RoastResults demo={mode === 'demo'} results={findings} limit={roastLimit(roastPeriod)} hasRange={roastInterval != null}
-          zone={zone} threadLabel={threadLabel} usageTips={usageTips} scanning={busy && captureFiles} hasEvents={roastEvents.length > 0}
+          zone={zone} threadLabel={threadLabel} rootOf={rootOf} isAgent={isAgent} readRequest={privateMode ? undefined : readRequest} openConversation={openConversation} usageTips={usageTips} scanning={busy && captureFiles} hasEvents={roastEvents.length > 0}
           automatic={availableCollector && captureFiles && autoInsights} connection={availableCollector ? connection : undefined}
           sessions={roastSessions} collector={Boolean(availableCollector && collection?.status.scanAt)}
           analyze={analyzeThreads} analyzeFiles={analyzeFiles} clear={() => setTaskRecords([])} hasEvidence={taskRecords.length > 0}/>
@@ -420,7 +475,7 @@ export default function App() {
               else setNotice('Full screen is unavailable in this browser.');
             }}><Maximize size={16}/></button>
             <button type="button" className="button secondary update-button" disabled={busy} onClick={() => mode === 'local' && availableCollector && (captureFiles || captureAccount)
-              ? void refresh(captureFiles, captureAccount) : setSettings(true)}><RefreshCw size={15} className={busy ? 'spinning' : undefined}/> <span>{busy ? 'Refreshing' : 'Refresh'}</span></button>
+              ? void refresh(captureFiles, captureAccount, true) : setSettings(true)}><RefreshCw size={15} className={busy ? 'spinning' : undefined}/> <span>{busy ? 'Refreshing' : 'Refresh'}</span></button>
           </div>
         </section>
         <div className="dashboard-grid">
@@ -433,27 +488,23 @@ export default function App() {
             {mode === 'local' && accounts.length > 1 && <label className="window-select account-select"><select aria-label="Quota account" value={account} onChange={event => { setAccountChoice(event.target.value); setWindowChoice(''); }}>
               {accounts.map(id => <option key={id} value={id}>{displayedAccount(id)}</option>)}
             </select><ChevronDown size={13}/></label>}
-            <div className="quota-main"><Ring quota={quota}/><div className="quota-meta">
+            <div className={quota ? "quota-main" : "quota-main empty-quota"}>{quota && <Ring quota={quota}/>}<div className="quota-meta">
               {quota ? <>
                 <div className="remaining"><span className="small-label">{quota.source === 'session_log' ? 'REMAINING AT LAST READING' : 'REMAINING'}</span><strong>{pct(Math.max(0, 100 - quota.used))}</strong></div>
                 <div className="reset"><CalendarClock size={16}/><div><span className="small-label">NEXT RESET</span><strong>{quota.reset ? (quota.reset > windowNow ? 'In ' + until(quota.reset, windowNow) : 'Reset time passed') : 'Unknown'}</strong>
                   {quota.reset && <small>{formatDate(quota.reset, zone, { weekday: 'short', day: 'numeric', month: 'short' })} · {clock(quota.reset, zone)}</small>}</div></div>
-              </> : <div><strong>Quota unavailable</strong>{availableCollector ? <Connection {...connection}/> : <><p className="helper">{browserDemo ? 'Import a session file or add a reading.' : collectorState === 'checking' ? 'Connecting to the local collector…' : 'The local collector is offline.'}</p><button className="text-button" onClick={() => browserDemo ? setSettings(true) : void reconnect()} type="button">{browserDemo ? 'Set up' : 'Reconnect'} <ArrowRight size={14}/></button></>}</div>}
+              </> : <div><strong>{busy && captureAccount ? 'Checking current quota…' : 'Quota unavailable'}</strong>{availableCollector ? <Connection {...connection}/> : <><p className="helper">{browserDemo ? 'Import a session file or add a reading.' : collectorState === 'checking' ? 'Connecting to the local collector…' : 'The local collector is offline.'}</p><button className="text-button" onClick={() => browserDemo ? setSettings(true) : void reconnect()} type="button">{browserDemo ? 'Set up' : 'Reconnect'} <ArrowRight size={14}/></button></>}</div>}
             </div></div>
             {quota && availableCollector && (!connection.connected || (captureAccount && connection.accountState !== 'connected')) && <Connection {...connection}/>}
-            <div className="meter-note" title={quota?.provenance === 'provider_reported' ? quota.name : undefined}>
-              <span><i className={stale ? 'warning-dot' : 'muted-dot'}/>{quota?.provenance === 'user_entered' ? 'Manual reading' : quota?.source === 'session_log' ? 'Codex session log · account unknown' : quota?.provenance === 'provider_reported' ? 'Codex App Server' : mode === 'demo' ? 'Simulated quota' : 'Waiting for a reading'}</span>
-              {quota?.source === 'session_log' ? <span className="warning-text">Last recorded {formatDate(quota.at, zone, { month: 'short', day: 'numeric' })} · {clock(quota.at, zone)}</span> : stale ? <span className="warning-text">Outdated reading</span> : quota && <span>{clock(quota.at, zone)}</span>}
-            </div>
-            {shortLimit && <p className="quota-warning">5-hour window · {pct(shortLimit.used)} used</p>}
-            <div className="pace"><span className="pace-icon">{pace?.adjustment != null && pace.adjustment < 0 ? <ArrowDownRight size={17}/> : <Activity size={17}/>}</span><div>
-              <strong>{pace ? pace.adjustment != null && pace.adjustment < 0 ? 'Ease off the pace' : 'Room to spare' : 'Pace until reset'}</strong>
-              <p>{pace ? pace.adjustment != null && pace.adjustment < 0
-                ? `Slow down by ${pct(-pace.adjustment * 100)} to keep a ${decimal.format(reserve)}-point buffer at reset.`
-                : `At your current pace, you’ll have ${decimal.format(Math.max(0, 100 - pace.projected))} points left at reset.`
-                : 'More readings are needed to estimate your pace.'}</p>
-              {pace && !compact && <small>{coverageHours(pace.coverage)} observed · {pace.lowConfidence ? 'low confidence' : 'conditional forecast'}</small>}
-            </div></div>
+            {quota && <div className="meter-note"><span><i className="muted-dot"/>{mode === 'demo' ? 'Simulated quota' : quota.provenance === 'user_entered' ? 'Manual reading' : ['Live Codex', status?.plan, status?.workspace].filter(Boolean).join(' · ')}</span>
+              <span>Checked {readingTime(quota.at, zone)}</span></div>}
+            {currentWindows.length > 1 && <QuotaWindows rows={currentWindows.filter(row => row !== quota)} zone={zone} now={now}/>}
+            {historyWindows.length > 0 && <details className="quota-history" open><summary>Last recorded quota</summary>
+              <p>{account === logAccount ? 'Codex session log · account unknown' : 'Saved reading · ' + displayedAccount(historyWindows[0].account)}</p>
+              <p>These percentages describe the recorded time. The current allowance is unknown.</p>
+              <QuotaWindows rows={historyWindows} zone={zone} now={now} history/>{pastPace && <Pace quota={pastPace} now={pastPace.at} historical/>}</details>}
+            <Pace quota={quota} now={windowNow}/>
+            {pace && !compact && <p className="helper">Recent observed pace · {decimal.format(pace.rate)} points/hour over {coverageHours(pace.coverage)}. At this rate, projected use at reset is {pct(pace.projected)}.</p>}
           </section>
           <section className="card activity-card" aria-labelledby="activity-title">
             <div className="card-heading"><h2 id="activity-title"><span className="section-icon"><BarChart3 size={17}/></span> Usage over time</h2>
@@ -461,7 +512,7 @@ export default function App() {
             </div>
             <PeriodPicker value={period} onChange={setPeriod}/>
             <div className="activity-total"><strong>{volume > 0 ? formatTokens(volume) : '—'}</strong><span>observed tokens</span></div>
-            {expanded && <div id="activity-content"><ActivityChart key={period} buckets={buckets} quotas={segment} period={period} zone={zone} pace={pace}/></div>}
+            <div id="activity-content"><ActivityChart compact={!expanded} key={period} buckets={buckets} quotas={segment} period={period} zone={zone} pace={pace}/></div>
             {volume > 0 && <div className="product-activity">
               <div className="activity-strip" aria-label="Observed token breakdown">
                 {activityProducts.map(([origin, count]) => <span key={origin} className={'product-' + origin} style={{ flexGrow: count }} title={`${productLabels[origin as keyof typeof productLabels]} · ${pct(count / volume * 100)} of tokens`}/>)}
@@ -478,17 +529,29 @@ export default function App() {
               </div></div>
             <div className="ranking-caption"><span>{periods.find(item => item.id === period)?.detail} · {sourceLabel}</span>
               <button type="button" className="text-button privacy-toggle" aria-pressed={privateMode} aria-label={privateMode ? 'Show conversation titles' : 'Hide conversation titles'} onClick={() => setPrivate(!privateMode)}><EyeOff size={15}/>{rank === 'thread' && (privateMode ? 'Show titles' : 'Hide titles')}</button></div>
-            {rankRows.length ? <div className="ranking-list">
-              {rankRows.slice(0, rankLimit).map((row, i) => <div className="rank-item" key={row.id}><button className="rank-row" type="button" aria-expanded={opened === row.id}
+            {rankRows.length ? <div className={rank === 'thread' ? 'ranking-list thread-ranking' : 'ranking-list'}>
+              {rankRows.slice(0, rankLimit).map((row, i) => <div className="rank-item" key={row.id}><button className="rank-row" id={rank === 'thread' ? 'thread-' + row.id : undefined} type="button" aria-expanded={opened === row.id}
                 onClick={() => setOpened(opened === row.id ? null : row.id)}>
                 <span className="rank-index">{String(i + 1).padStart(2, '0')}</span>
                 <span className="rank-name"><strong>{rank === 'model' ? displayName(row.model, row.observedAt) : threadLabel(row.id)}</strong>
-                  <small>{[...row.origins].map(origin => productLabels[origin]).join(' · ')}</small></span>
+                  <small>{rank === 'thread' && !privateMode && contexts[row.id]?.project ? contexts[row.id].project + ' · ' : ''}{[...row.origins].map(origin => productLabels[origin]).join(' · ')}</small></span>
                 <span className="rank-bar" aria-hidden="true"><i style={{ width: pct(row.tokens / rankRows[0].tokens * 100) }}/></span>
                 <span className="rank-value"><strong>{formatTokens(row.tokens)}</strong><small>{pct(row.tokens / volume * 100)}</small></span><ChevronRight size={14} className={opened === row.id ? 'down' : ''}/>
               </button>
               {opened === row.id && <div className="rank-detail"><p>{integer.format(row.tokens)} tokens across {row.count} records in this period.</p>
-                {rank === 'thread' && <p>Models · {[...row.models].map(id => displayName(id, row.observedAt)).join(', ') || 'Unknown'}{row.parent ? ' · Agent for ' + threadLabel(row.parent) : ''}</p>}
+                {rank === 'thread' && <>
+                  <h3>{threadLabel(row.id)}</h3>
+                  <p>{!privateMode && contexts[row.id]?.project && <>Project · {contexts[row.id].project} · </>}Last activity {readingTime(row.observedAt, zone)}</p>
+                  {!privateMode && !isAgent(row.id) && <RequestExcerpt thread={row.id} read={readRequest}/>}
+                  {isAgent(row.id) && rootOf(row.id) === row.id && <p>Codex did not record the parent conversation for this agent.</p>}
+                  <p>Models · {[...row.models].map(id => displayName(id, row.observedAt)).join(', ') || 'Unknown'}</p>
+                  {(row.threads.size > 1 || !row.threads.has(row.id)) && <div className="agent-breakdown"><strong>Usage within this conversation</strong>
+                    <ul><li>Direct activity · {integer.format(row.threads.get(row.id) ?? 0)} tokens</li>
+                    {[...row.threads].filter(([id]) => id !== row.id).sort((a, b) => b[1] - a[1]).map(([id, n]) =>
+                      <li key={id}>Agent · {threadLabel(id)} · {integer.format(n)} tokens</li>)}</ul></div>}
+                  {!privateMode && !insights.titles[row.id] && !importTitles[row.id] && !conversations.get(row.id)?.title &&
+                    <p>Codex did not supply a conversation title here. Thread ID · {row.id}</p>}
+                </>}
                 <p>Effort · {[...row.effort].map(([key, value]) => `${key} (${formatTokens(value)})`).join(', ')}</p>
                 <p>Speed · {[...row.speed].map(([key, value]) => `${key} (${formatTokens(value)})`).join(', ')}</p>
                 {rank === 'thread' && <button className="button secondary" onClick={() => setExclusions([...exclude, row.id])} type="button">Exclude conversation</button>}
@@ -496,7 +559,7 @@ export default function App() {
             </div> : <div className="ranking-empty"><span>No usage recorded in this period.</span>
               {mode === 'local' && <button className="text-button" type="button" onClick={() => setSettings(true)}>Add data <ArrowRight size={14}/></button>}</div>}
             {rankRows.length > (compact ? 3 : 5) && <button className="text-button all-rows" type="button" onClick={() => setShowAll(!showAll)}>{showAll ? 'Show fewer' : 'Show all'} <ChevronRight size={14}/></button>}
-            {mode === 'local' && collection?.data.events.length && imported.events.length ? <p className="helper">The ranking uses collector data. Your imported files are kept separately.</p> : null}
+            {mode === 'local' && collection?.data.events.length && imported.events.length ? <p className="helper">Device records take priority when an imported conversation overlaps.</p> : null}
           </section>
           <aside className="card roast-card"><div className="roast-orbit" aria-hidden="true"/><div className="roast-copy">
             <span className="roast-emblem"><Flame size={23}/></span><h2>Roast me</h2>
@@ -518,7 +581,7 @@ export default function App() {
         const response = await collectorRequest('folder', 'POST').catch(() => { throw new Error('Choose a Codex home containing sessions or archived_sessions.'); });
         if (response.selected) { setInsights(noInsights); changeCapture('files', true); await refresh(true, false); }
       } : undefined}
-      onCapture={changeCapture} onRefresh={() => void refresh(captureFiles, captureAccount)} onClear={clearData} exclusions={exclude.length}
+      onCapture={changeCapture} onRefresh={() => void refresh(captureFiles, captureAccount, true)} onClear={clearData} exclusions={exclude.length}
       onRestore={() => setExclusions([])} onCatalog={changeCatalog} policyVersion={bundle.bundle_version}
       previousVersion={previousVersion} onCatalogRevert={revertCatalog}
       theme={theme} onTheme={value => { setTheme(value); savePreference('theme', value); }}

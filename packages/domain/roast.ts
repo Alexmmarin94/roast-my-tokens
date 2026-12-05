@@ -65,7 +65,7 @@ export function findRoasts(bundle: Catalog, events: UsageEvent[], tasks: TaskEvi
     return {
       kind, id: rule.id + ':' + kind, version: rule.version, catalogVersion: bundle.bundle_version,
       topic: template.task_label!, observedModel: modelName(bundle, event.model, event.at), effort: event.effort!, tokens: group.total,
-      exampleTokens: total, at: event.at, thread: event.thread, tasks: group.turns.size, records: group.records.size,
+      exampleTokens: total, at: event.at, thread: event.thread, turn: event.turn, rationale: template.rationale, tasks: group.turns.size, records: group.records.size,
       punchline: template.punchline, alternative,
       advice: template.fallback_without_quality_evaluation.replace('{available_alternative}', alternative ?? 'a lower effort setting if your picker offers one'),
       sources: bundle.sources.filter(source => rule.source_ids.includes(source.id)),
@@ -73,21 +73,23 @@ export function findRoasts(bundle: Catalog, events: UsageEvent[], tasks: TaskEvi
   });
 }
 
-export function findUsageTips(bundle: Catalog, events: UsageEvent[], now: number, slots: number, allowBaseline = true) {
+export function findUsageTips(bundle: Catalog, events: UsageEvent[], now: number, slots: number, allowBaseline = true, roots = new Map<string, string>()) {
   const active = activeAt(now);
   const threads = new Map<string, UsageEvent[]>();
   for (const event of events) {
     if ((event.origin !== 'codex' && event.origin !== 'agents') || !totalTokens(event)) continue;
-    const group = threads.get(event.thread) ?? [];
-    group.push(event); threads.set(event.thread, group);
+    const id = roots.get(event.thread) ?? event.thread;
+    const group = threads.get(id) ?? [];
+    group.push(event); threads.set(id, group);
   }
   const tips = [];
   for (const rule of bundle.recommendation_rules.filter(rule => rule.pattern && active(rule))) {
     const template = bundle.roast_templates.find(row => row.id === rule.roast_template_id && active(row));
     if (!template || !rule.minimum_tokens || !rule.minimum_records) continue;
-    const groups = [...threads.values()].map(rows => {
+    const groups = [...threads.entries()].map(([root, rows]) => {
       const metric = (row: UsageEvent) => {
         switch (rule.pattern) {
+          case 'agent_branches': return row.thread !== root && row.origin === 'agents' ? totalTokens(row) : 0;
           case 'repeated_input': return row.tokens.input;
           case 'visible_output': return row.tokens.reasoning == null ? 0 : row.tokens.output - row.tokens.reasoning;
           case 'reasoning': return row.tokens.reasoning ?? 0;
@@ -96,8 +98,11 @@ export function findUsageTips(bundle: Catalog, events: UsageEvent[], now: number
       };
       const example = rows.reduce((a, b) => metric(b) > metric(a) ? b : a);
       const count = ['visible_output', 'reasoning'].includes(rule.pattern!) ? metric(example) : rows.reduce((n, row) => n + metric(row), 0);
-      return { rows, count, example };
-    }).filter(group => group.count >= rule.minimum_tokens! && group.rows.length >= rule.minimum_records!)
+      const total = rows.reduce((sum, row) => sum + totalTokens(row), 0);
+      const agents = new Set(rows.filter(row => row.origin === 'agents' && row.thread !== root).map(row => row.thread)).size;
+      return { rows, count, example, total, agents };
+    }).filter(group => (rule.pattern !== 'agent_branches' || (group.agents >= (rule.minimum_agents ?? 2) && group.count >= group.total * (rule.minimum_token_share ?? 0)))
+      && group.count >= rule.minimum_tokens! && group.rows.length >= rule.minimum_records!)
       .sort((a, b) => b.count - a.count || b.example.at - a.example.at);
     const group = groups[0];
     if (!group || (rule.pattern === 'baseline' && (tips.length || !slots || !allowBaseline))) continue;
@@ -105,13 +110,18 @@ export function findUsageTips(bundle: Catalog, events: UsageEvent[], now: number
     const quantity = new Intl.NumberFormat('en').format(count);
     let observation: string;
     switch (rule.pattern) {
-      case 'repeated_input': observation = `${quantity} input tokens across ${rows.length} usage records. Repeated and cached context can contribute to that total.`; break;
-      case 'visible_output': observation = `${quantity} output tokens outside the reasoning count in one response record.`; break;
-      case 'reasoning': observation = `${quantity} reasoning tokens in one response record.`; break;
+      case 'agent_branches': observation = `${group.agents} linked agents accounted for ${quantity} of this conversation’s ${group.total.toLocaleString('en')} observed tokens (${Math.round(100 * count / group.total)}%).`; break;
+      case 'repeated_input': {
+        const cache = rows.every(row => row.tokens.cached != null) ? rows.reduce((n, row) => n + row.tokens.cached!, 0) : null;
+        observation = `${quantity} input tokens across ${rows.length} usage records.` + (cache == null ? ' The cached share is unknown.' : ` ${cache.toLocaleString('en')} were recorded as cached input.`);
+        break;
+      }
+      case 'visible_output': observation = `${quantity} output tokens outside the reasoning count in one usage record.`; break;
+      case 'reasoning': observation = `${quantity} reasoning tokens in one usage record.`; break;
       default: observation = `${quantity} observed tokens across ${rows.length} usage ${rows.length === 1 ? 'record' : 'records'}, the highest conversation total for this period.`;
     }
     tips.push({ evidence: 'Usage pattern', id: rule.id, version: rule.version, catalogVersion: bundle.bundle_version, topic: template.task_label,
-      thread: example.thread, at: example.at, count, observation, punchline: template.punchline,
+      thread: example.thread, turn: example.turn, observedModel: modelName(bundle, example.model, example.at), effort: example.effort, rationale: template.rationale, at: example.at, count, observation, punchline: template.punchline,
       advice: template.fallback_without_quality_evaluation, sources: bundle.sources.filter(source => rule.source_ids.includes(source.id)) });
   }
   return tips.sort((a, b) => b.count - a.count).slice(0, Math.max(0, slots));
@@ -137,8 +147,8 @@ export function findWorkflowTips(bundle: Catalog, events: UsageEvent[], tasks: T
     if (!template) return [];
     const amount = new Intl.NumberFormat('en').format(tokens);
     return [{ evidence: 'Task request', id: rule.id + ':' + kind, version: rule.version, catalogVersion: bundle.bundle_version,
-      topic: template.task_label, thread: event.thread, at: event.at, count: tokens,
-      observation: `${amount} tokens in a response record from a turn classified as ${template.task_label?.toLowerCase()}.`,
+      topic: template.task_label, thread: event.thread, turn: event.turn, observedModel: modelName(bundle, event.model, event.at), effort: event.effort, rationale: template.rationale, at: event.at, count: tokens,
+      observation: `${amount} tokens in a usage record from a turn requesting ${template.task_label?.toLowerCase()}.`,
       punchline: template.punchline, advice: template.fallback_without_quality_evaluation,
       sources: bundle.sources.filter(source => rule.source_ids.includes(source.id)) }];
   });

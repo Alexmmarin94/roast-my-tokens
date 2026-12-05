@@ -1,5 +1,5 @@
 import { sessionLimits } from './limits.ts';
-import { userRequest, displayTitle } from '../domain/conversations.ts';
+import { userRequest, displayTitle, savedTitle, previewTitle, projectName } from '../domain/conversations.ts';
 import { usageSchema } from '../domain/data.ts';
 import type { UsageEvent, Quota } from '../domain/data.ts';
 import { detectTask } from '../domain/tasks.ts';
@@ -38,9 +38,11 @@ function speedName(value: unknown) {
   }
 }
 
-export type Rollout = { thread: string | null; events: UsageEvent[]; gaps: number; owned: boolean; tasks: TaskEvidence[]; quotas: Quota[]; preview: string | null };
+import type { ThreadContext } from '../domain/conversations.ts';
 
-export function createRolloutParser(inspectTasks = false, readNames = false) {
+export type Rollout = { thread: string | null; events: UsageEvent[]; gaps: number; owned: boolean; tasks: TaskEvidence[]; quotas: Quota[]; preview: string | null; context: ThreadContext; request: string | null };
+
+export function createRolloutParser(inspectTasks = false, readNames = false, requestedTurn?: string | null) {
   let thread: string | null = null, parent: string | null = null, inherited = false, agent = false, boundary: number | null = null;
   let previous: Tokens | null = null, currentModel: string | null = null, effort: string | null = null, speed: string | null = null;
   let turn: string | null = null;
@@ -49,11 +51,14 @@ export function createRolloutParser(inspectTasks = false, readNames = false) {
   const quotas = new Map<string, Quota>();
   let preview: string | null = null;
   let explicitTitle: string | null = null;
+  const context: ThreadContext = {};
+  let requestedText: string | null = null;
   let gaps = 0;
   function recordMessage(text: string, attachments: boolean, source: Map<string, TaskKind | null>) {
     const request = userRequest(text);
     if (!request) return;
-    if (readNames) preview ??= displayTitle(request.split('\n').find(line => line.trim()));
+    if (readNames) preview ??= previewTitle(request);
+    if (requestedTurn !== undefined && (requestedTurn === null || turn === requestedTurn)) requestedText ??= request;
     if (turn) source.set(turn, !source.has(turn) && !attachments ? detectTask(request) : null);
   }
   let ownerSeen = false;
@@ -68,10 +73,19 @@ export function createRolloutParser(inspectTasks = false, readNames = false) {
     const payload = object(row.payload);
     if (row.type === 'session_meta' && !thread) {
       thread = field(payload.id);
-      if (readNames) explicitTitle = displayTitle(payload.thread_name ?? payload.name);
+      if (readNames) explicitTitle = savedTitle(payload.thread_name ?? payload.name);
       const spawn = object(object(object(payload.source).subagent).thread_spawn);
       parent = field(payload.parent_thread_id) ?? field(spawn.parent_thread_id);
       agent = Boolean(parent || object(payload.source).subagent != null || payload.subagent_history_start_ordinal != null);
+      const sessionRoot = field(payload.session_id);
+      agent ||= Boolean(payload.agent_nickname || payload.agent_role || payload.agent_path || payload.source === 'subagent');
+      if (!parent && agent && sessionRoot !== thread) parent = sessionRoot;
+      if (parent) context.parent = parent;
+      if (agent) context.isAgent = true;
+      if (readNames) {
+        context.project = projectName(payload.cwd);
+        context.agent = displayTitle(payload.agent_nickname ?? spawn.agent_nickname ?? payload.agent_role ?? spawn.agent_role) ?? undefined;
+      }
       boundary = number(payload.subagent_history_start_ordinal);
       inherited = Boolean(payload.forked_from_id || payload.history_base || agent);
       if (payload.history_base || payload.forked_from_id) boundary = null;
@@ -173,13 +187,13 @@ export function createRolloutParser(inspectTasks = false, readNames = false) {
     const unexplained = ownerSeen ? legacy.filter(row => row.event.at >= first - 5000 && !counters.has(row.counter)).length : 0;
     const recognized = new Map([...alternateKinds, ...taskKinds]);
     const tasks = thread ? [...recognized].flatMap(([turn, kind]) => kind ? [{ thread: thread!, turn, kind }] : []) : [];
-    return { thread, events: [...prefix.map(row => row.event), ...owned.map(row => row.event)], gaps: gaps + unexplained, owned: ownerSeen, tasks, quotas: [...quotas.values()], preview: readNames && !inherited ? explicitTitle ?? preview : null };
+    return { thread, events: [...prefix.map(row => row.event), ...owned.map(row => row.event)], gaps: gaps + unexplained, owned: ownerSeen, context, request: requestedText, tasks, quotas: [...quotas.values()], preview: readNames && !inherited ? explicitTitle ?? preview : null };
   }
-  return { push, result };
+  return { push, result, get requestedText() { return requestedText; } };
 }
 
-export function parseRollout(text: string, inspectTasks = false, readNames = false): Rollout {
-  const parser = createRolloutParser(inspectTasks, readNames);
+export function parseRollout(text: string, inspectTasks = false, readNames = false, requestedTurn?: string | null): Rollout {
+  const parser = createRolloutParser(inspectTasks, readNames, requestedTurn);
   for (const line of text.split('\n')) parser.push(line);
   return parser.result();
 }

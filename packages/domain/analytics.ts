@@ -31,7 +31,7 @@ export function tokenBuckets(events: UsageEvent[], interval: Interval | null, pe
   const step = period === 'today' ? { hours: 1 } : { days: 1 };
   const buckets: { start: number; end: number; value: number | null }[] = [];
   while (cursor.epochMilliseconds < interval.end) {
-    const next = cursor.add(step);
+    const next = period === 'today' ? cursor.add(step) : cursor.startOfDay().add(step);
     buckets.push({ start: cursor.epochMilliseconds, end: Math.min(next.epochMilliseconds, interval.end), value: complete ? 0 : null });
     cursor = next;
   }
@@ -45,21 +45,22 @@ export function tokenBuckets(events: UsageEvent[], interval: Interval | null, pe
   return buckets;
 }
 
-export function rankings(events: UsageEvent[], groupBy: 'model' | 'thread') {
+export function rankings(events: UsageEvent[], groupBy: 'model' | 'thread', roots = new Map<string, string>()) {
   const groups = new Map<string, {
     id: string; model: string | null; title?: string; tokens: number; count: number; origins: Set<Experience>;
-    effort: Map<string, number>; speed: Map<string, number>; models: Set<string>; parent: string | null; observedAt: number;
+    effort: Map<string, number>; speed: Map<string, number>; models: Set<string>; parent: string | null; observedAt: number; threads: Map<string, number>;
   }>();
   for (const event of events) {
-    const key = groupBy === 'model' ? event.model ?? 'unknown-model' : event.thread;
+    const key = groupBy === 'model' ? event.model ?? 'unknown-model' : roots.get(event.thread) ?? event.thread;
     let group = groups.get(key);
     if (!group) {
       group = { id: key, model: event.model, title: event.title, tokens: 0, count: 0, origins: new Set(),
-        effort: new Map(), speed: new Map(), models: new Set(), parent: event.parent, observedAt: event.at };
+        effort: new Map(), speed: new Map(), models: new Set(), parent: event.parent, observedAt: event.at, threads: new Map() };
       groups.set(key, group);
     }
     const tokens = totalTokens(event);
     group.tokens += tokens;
+    group.threads.set(event.thread, (group.threads.get(event.thread) ?? 0) + tokens);
     group.count++;
     group.observedAt = Math.max(group.observedAt, event.at);
     group.origins.add(event.origin);
@@ -77,6 +78,17 @@ export function latestWindows(quotas: Quota[]) {
     if (!current || quota.at > current.at) windows.set(quota.window, quota);
   }
   return [...windows.values()].sort((a, b) => Number(b.duration === 10080) - Number(a.duration === 10080) || (b.duration ?? 0) - (a.duration ?? 0));
+}
+
+// A successful account response describes its own set of windows. Older windows may have disappeared.
+export function currentQuotaWindows(readings: Quota[], checkedAt: number | null, now: number, maxAge: number, demo = false) {
+  if (!demo && (checkedAt == null || checkedAt > now + 5_000 || now - checkedAt > maxAge)) return [];
+  return latestWindows(readings.filter(row => (demo ? row.provenance === 'synthetic'
+    : row.provenance === 'provider_reported' && !row.source && row.at === checkedAt)
+    && (row.reset == null || row.reset > now))).sort((a, b) => {
+    const priority = (row: Quota) => (row.window.startsWith('codex:') || demo ? 0 : 10) + (row.duration === 300 ? 0 : row.duration === 10080 ? 1 : 2);
+    return priority(a) - priority(b) || a.name.localeCompare(b.name) || a.window.localeCompare(b.window);
+  });
 }
 
 export function quotaSegment(quotas: Quota[], latest: Quota) {
@@ -113,4 +125,21 @@ export function estimatePace(rows: Quota[], now: number, defaults: Catalog['app_
   const rate = (last.used - observed[0].used) / coverage;
   const outcome = calculatePace(last.used, (last.reset - now) / HOUR, rate, reserve);
   return outcome && { ...outcome, coverage, rate, lowConfidence: coverage < defaults.pace_low_confidence_below_hours };
+}
+
+// An even-use comparison uses the reported reset and duration as a reference interval.
+// It does not need a history of snapshots or assert that the provider refills continuously.
+export function dailyPace(reading: Quota, now: number) {
+  if (!reading.reset || reading.reset <= now || reading.at > now + 5_000) return null;
+  const start = reading.start ?? (reading.duration ? reading.reset - reading.duration * 60_000 : null);
+  if (start == null || start >= reading.reset) return null;
+  const span = reading.reset - start;
+  const unit = span < DAY ? HOUR : DAY;
+  const per = unit === HOUR ? 'hour' : 'day';
+  const reference = 100 * unit / span;
+  const leftPerUnit = Math.max(0, 100 - reading.used) * unit / (reading.reset - now);
+  const elapsed = reading.at - start;
+  if (elapsed < 0 || reading.at >= reading.reset || reading.semantics === 'sliding') return { per, reference, leftPerUnit, comparison: null };
+  return { per, reference, leftPerUnit, comparison: { expected: 100 * elapsed / span,
+    difference: reading.used - 100 * elapsed / span, average: elapsed > 0 ? reading.used * unit / elapsed : null } };
 }

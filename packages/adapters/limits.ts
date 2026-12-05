@@ -8,7 +8,10 @@ const label = (value: unknown) => typeof value === 'string' && value.length <= 1
 export function parseRateLimits(value: unknown, account: string, at: number): Quota[] {
   const data = object(value), legacy = object(data.rateLimits);
   const buckets = Object.entries(object(data.rateLimitsByLimitId));
-  if (!buckets.length && data.rateLimits) buckets.push([label(legacy.limitId) || 'codex', legacy]);
+  const canonical = label(legacy.limitId) || 'codex';
+  if (data.rateLimits && !buckets.some(([id, raw]) => (label(object(raw).limitId) || id) === canonical)) {
+    buckets.unshift([canonical, legacy]);
+  }
   return buckets.flatMap(([id, raw]) => readBucket(raw, id, account, at, false));
 }
 
