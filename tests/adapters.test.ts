@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, mkdir, writeFile, rm } from 'node:fs/promises';
+import { mkdtemp, mkdir, writeFile, rm, symlink } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { DAY } from '../packages/domain/analytics.ts';
@@ -233,21 +233,26 @@ test('indexed local pages and dated user turns distinguish missing counts from i
   const { DatabaseSync } = await import('node:sqlite');
   const dir = await mkdtemp(join(tmpdir(), 'roast-indexed-'));
   try {
-    await mkdir(join(dir, 'archive'));
-    const path = join(dir, 'archive', 'rollout-indexed.jsonl');
+    const home = join(dir, 'home'), alias = join(dir, 'home-alias');
+    await mkdir(join(home, 'archive'), { recursive: true });
+    await symlink(home, alias, process.platform === 'win32' ? 'junction' : 'dir');
+    const path = join(alias, 'archive', 'rollout-indexed.jsonl');
     await writeFile(path + '.zst', zstdCompressSync(taskRolloutFixture(when, 'indexed').text()));
-    const state = new DatabaseSync(join(dir, 'state_5.sqlite'));
+    const outside = join(dir, 'rollout-other-home.jsonl');
+    await writeFile(outside, taskRolloutFixture(when, 'other-home').text());
+    const state = new DatabaseSync(join(home, 'state_5.sqlite'));
     state.exec('CREATE TABLE threads(id TEXT, title TEXT, rollout_path TEXT)');
     state.prepare('INSERT INTO threads VALUES (?,?,?)').run('indexed', 'Found in the index', path);
+    state.prepare('INSERT INTO threads VALUES (?,?,?)').run('other-home', 'Different home', outside);
     state.prepare('INSERT INTO threads VALUES (?,?,?)').run('missing', 'Only a dated turn', '');
     state.close();
-    const history = new DatabaseSync(join(dir, 'thread_history_1.sqlite'));
+    const history = new DatabaseSync(join(home, 'thread_history_1.sqlite'));
     history.exec('CREATE TABLE thread_turns(thread_id TEXT, turn_id TEXT, started_at INTEGER, first_user_item_id TEXT)');
     history.prepare('INSERT INTO thread_turns VALUES (?,?,?,?)').run('missing', 'turn', when / 1000, 'user');
     history.prepare('INSERT INTO thread_turns VALUES (?,?,?,?)').run('metadata-only', 'turn', when / 1000, null);
     history.close();
-    const result = await createScanner(dir)(true, when - DAY);
-    assert.equal(result.rollouts[0].thread, 'indexed');
+    const result = await createScanner(alias)(true, when - DAY);
+    assert.deepEqual(result.rollouts.map(page => page.thread), ['indexed']);
     assert.equal(result.insights.titles.missing, 'Only a dated turn');
     assert.deepEqual(result.insights.turns.filter(t => t.thread !== 'indexed'), [{ thread: 'missing', turn: 'turn', at: when }]);
   } finally { await rm(dir, { recursive: true, force: true }); }

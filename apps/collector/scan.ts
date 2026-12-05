@@ -1,13 +1,15 @@
 import { conversationTitles, indexedRolloutPaths, indexedTurns, storedOpening } from './titles.ts';
 import { createReadStream } from 'node:fs';
 import { lstat, opendir, realpath } from 'node:fs/promises';
-import { basename, join, resolve, sep } from 'node:path';
+import { basename, isAbsolute, join, parse, relative, resolve, sep } from 'node:path';
 import { createZstdDecompress } from 'node:zlib';
 import { createInterface } from 'node:readline';
 import { combinePages, createRolloutParser, rolloutPages } from '../../packages/adapters/rollout.ts';
 import type { Rollout } from '../../packages/adapters/rollout.ts';
 import type { ThreadContexts } from '../../packages/domain/conversations.ts';
 import type { TaskEvidence } from '../../packages/domain/tasks.ts';
+
+const rolloutName = /^rollout-.*\.jsonl(?:\.zst)?$/;
 
 async function* rolloutFiles(dir: string, unreadable: () => void): AsyncGenerator<string> {
   const stat = await lstat(dir).catch((error: NodeJS.ErrnoException) => { if (error.code !== 'ENOENT') unreadable(); return null; });
@@ -17,7 +19,7 @@ async function* rolloutFiles(dir: string, unreadable: () => void): AsyncGenerato
   for await (const entry of directory) {
     const path = join(dir, entry.name);
     if (entry.isDirectory()) yield* rolloutFiles(path, unreadable);
-    else if (entry.isFile() && /^rollout-.*\.jsonl(?:\.zst)?$/.test(entry.name)) yield path;
+    else if (entry.isFile() && rolloutName.test(entry.name)) yield path;
   }
 }
 
@@ -52,13 +54,15 @@ export function createScanner(root: string) {
       const source = await realpath(join(root, dir)).catch(() => join(root, dir));
       for await (const path of rolloutFiles(source, () => { errors++; })) paths.add(path);
     }
-    // Codex can retain an indexed page elsewhere inside the selected home.
+    // Codex may index a page using a directory alias or a Windows short path.
     for (const indexed of await indexedRolloutPaths(root)) {
       const path = resolve(home, indexed);
-      if (!path.startsWith(home + sep) || !/^rollout-.*\.jsonl(?:\.zst)?$/.test(basename(path)) || paths.has(path)) continue;
+      if (relative(parse(home).root, parse(path).root) || !rolloutName.test(basename(path)) || paths.has(path)) continue;
       for (const candidate of path.endsWith('.zst') ? [path] : [path, path + '.zst']) {
         const canonical = await realpath(candidate).catch(() => null);
-        if (canonical?.startsWith(home + sep) && canonical === candidate) paths.add(canonical);
+        if (!canonical || !rolloutName.test(basename(canonical))) continue;
+        const fromHome = relative(home, canonical);
+        if (fromHome && fromHome !== '..' && !fromHome.startsWith('..' + sep) && !isAbsolute(fromHome)) paths.add(canonical);
       }
     }
     const parsed: Rollout[] = [];
