@@ -4,6 +4,7 @@ import { resolve } from 'node:path';
 import { emptyData, datasetSchema } from '../../packages/domain/data.ts';
 import type { Dataset } from '../../packages/domain/data.ts';
 import type { Rollout } from '../../packages/adapters/rollout.ts';
+import { mergeRolloutEvents } from '../../packages/adapters/rollout.ts';
 
 export function openStorage(directory: string) {
   mkdirSync(directory, { recursive: true, mode: 0o700 });
@@ -16,6 +17,7 @@ export function openStorage(directory: string) {
   const writeEvent = db.prepare('INSERT OR REPLACE INTO events VALUES (?, ?, ?, ?)');
   const writeQuota = db.prepare('INSERT OR REPLACE INTO quotas VALUES (?, ?, ?)');
   const removeThread = db.prepare('DELETE FROM events WHERE thread = ?');
+  const threadEvents = db.prepare('SELECT body FROM events WHERE thread = ? AND at >= ?');
   const pruneEvents = db.prepare('DELETE FROM events WHERE at < ?');
   const pruneQuotas = db.prepare('DELETE FROM quotas WHERE at < ?');
   const selectEvents = db.prepare('SELECT body FROM events ORDER BY at');
@@ -29,9 +31,13 @@ export function openStorage(directory: string) {
       db.exec('BEGIN IMMEDIATE');
       try {
         for (const rollout of rollouts) {
-          if (!rollout.thread || !rollout.events.length) continue;
+          if (!rollout.thread || (!rollout.events.length && !rollout.discarded.length)) continue;
+          const discarded = new Set(rollout.discarded);
+          const prior = threadEvents.all(rollout.thread, cutOff).map(row => JSON.parse(String(row.body)) as Dataset['events'][number])
+            .filter(row => !discarded.has(row.id));
+          const events = mergeRolloutEvents(prior, rollout.events);
           removeThread.run(rollout.thread);
-          for (const event of rollout.events) if (event.at >= cutOff) writeEvent.run(event.id, event.thread, event.at, JSON.stringify(event));
+          for (const event of events) if (event.at >= cutOff) writeEvent.run(event.id, event.thread, event.at, JSON.stringify(event));
         }
         for (const quota of quotas) writeQuota.run(quota.id, quota.at, JSON.stringify(quota));
         pruneEvents.run(cutOff);

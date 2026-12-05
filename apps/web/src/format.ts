@@ -15,10 +15,13 @@ export const productLabels: Record<Experience, string> = { codex: 'Codex', work:
 export const formatDate = (at: number, zone: string, options: Intl.DateTimeFormatOptions) => new Intl.DateTimeFormat('en-US', { ...options, timeZone: zone }).format(at);
 export const clock = (at: number, zone: string) => formatDate(at, zone, { hour: '2-digit', minute: '2-digit' });
 export function until(at: number, now: number) {
-  const minutes = Math.max(0, Math.ceil((at - now) / 60_000));
-  const hours = Math.floor(minutes / 60);
-  return hours > 0 ? `${hours} h ${minutes % 60} min` : `${minutes} min`;
+  const minutes = Math.max(1, Math.ceil((at - now) / 60_000));
+  const days = Math.floor(minutes / 1440), hours = Math.floor(minutes % 1440 / 60);
+  if (days) return days + (days === 1 ? ' day' : ' days') + (hours ? ' ' + hours + (hours === 1 ? ' hour' : ' hours') : '');
+  if (hours) return hours + (hours === 1 ? ' hour' : ' hours') + (minutes % 60 ? ' ' + minutes % 60 + ' min' : '');
+  return minutes + ' min';
 }
+
 export function windowLabel(quota: Quota) {
   if (quota.duration === 10080) return 'Weekly';
   if (quota.duration === 300) return '5 hours';

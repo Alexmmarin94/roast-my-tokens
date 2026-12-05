@@ -149,7 +149,8 @@ export function startCollector({ port, dist, dataDir, sessionsHome, codexBin, bu
         if (path === '/api/scan') {
           const details = url.searchParams.get('insights') === '1';
           const insights = await syncFiles(details);
-          return json(response, 200, { data: db.read(), status, ...(details ? { insights } : {}) });
+          return json(response, 200, { data: db.read(), status, ...(details ? { insights } : {}),
+            ...(url.searchParams.get('reconcile') === '1' ? { discarded: scan.discardedReadings() } : {}) });
         }
         if (path === '/api/account') { await syncAccount(url.searchParams.get('retry') === '1'); return json(response, 200, { data: db.read(), status }); }
         if (path === '/api/login') return json(response, 200, { url: await beginLogin() });

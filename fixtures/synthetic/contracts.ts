@@ -71,3 +71,24 @@ export function conversationWeek(at: number) {
   return { root, title, opening, task, files: [parent.text(), worker('parcel-east', root, 'Eastern routes', at - day, 7200),
     worker('parcel-night', 'parcel-east', 'Night handoffs', at, 4400)] };
 }
+
+// A weekly reset between two days of work, with one active conversation split across files.
+export function resetConversations(now: number) {
+  const hour = 3_600_000, start = now - 2 * hour;
+  const line = (at: number, type: string, payload: object) => JSON.stringify({ timestamp: new Date(at).toISOString(), type, payload });
+  const page = (id: string, rows: string[], meta: object = {}) => [line(start - hour, 'session_meta', { id, ...meta }), ...rows].join('\n');
+  const prompt = (turn: string, text: string, at: number) => [line(at, 'event_msg', { type: 'task_started', turn_id: turn }),
+    line(at + 1, 'turn_context', { turn_id: turn, model: 'gpt-6.2-sol', effort: 'medium' }),
+    line(at + 2, 'event_msg', { type: 'user_message', message: text, kind: 'plain' })];
+  const response = (thread: string, turn: string, id: string, count: number, at: number) => line(at, 'token_usage_record',
+    { thread_id: thread, turn_id: turn, response_id: id, model: 'gpt-6.2-sol', usage: token(count, 20) });
+  const earlier = 'Revisa los intents del primer lote y señala los ejemplos que tienen una intención incorrecta.';
+  const review = page('review', [...prompt('rubric', earlier, start + 1000), response('review', 'rubric', 'first', 880, start + 2000)]);
+  const batch = page('review', [...prompt('batch', 'Otra tanda más.', now - 5000),
+    response('review', 'batch', 'second', 22000, now - 4000), response('review', 'batch', 'third', 14000, now - 3000)]);
+  const fork = page('fork', [response('fork', 'own', 'fourth', 480, start + 3000)], { thread_source: 'user', forked_from_id: 'old', parent_thread_id: 'old' });
+  const idle = page('old', [response('old', 'before', 'old-response', 9000, start - 1000)]);
+  const replay = page('old', [line(now - 1000, 'event_msg', { type: 'token_count',
+    info: { total_token_usage: token(29000, 300), last_token_usage: token(9000, 20) } })]);
+  return { start, earlier, review, batch, fork, idle, replay };
+}

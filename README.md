@@ -8,8 +8,8 @@ A local-first dashboard for Codex usage, quota, and practical advice. Add a roas
 
 | Source | What RoastMyTokens reads | Where it goes |
 | --- | --- | --- |
-| Codex on this device | Session metadata, recorded quota windows, and model settings from local session files. | Usage and quota metadata go to local SQLite and the dashboard’s offline cache. Session-log quota is timestamped and labeled with an unknown account. |
-| Conversation names and automatic tips | Saved Codex names or a short preview of the first user request, plus user requests used to classify tasks. | Display names, project labels, agent names, task categories, and the request shown in a finding stay in memory. They are excluded from the usage database, offline cache, and metadata exports. |
+| Codex on this device | Session metadata, model settings and recorded quota windows from active, archived and locally indexed session files. | Usage and quota metadata go to local SQLite and the dashboard’s offline cache. Session-log quota is timestamped and labeled with an unknown account. |
+| Conversation names and automatic tips | Saved names or a first-request preview, dated user turns, and requests used to recognize tasks and follow-ups. | Display names, project labels, agent names, task categories, and the request shown in a finding stay in memory. They are excluded from the usage database, offline cache, and metadata exports. |
 | Live account lookup | Account status, quota windows, and available models through the official Codex helper. | Codex contacts OpenAI. Sign-in opens in your browser and Codex manages its credentials. The app stores a salted account identifier with live readings. |
 | Browser demo | Sample sessions or files you choose to import. | Imports are processed in the browser. The demo has no account connection or automatic access to local folders. |
 
@@ -21,12 +21,12 @@ RoastMyTokens has no app telemetry. Its roast rules run locally and send no prom
 
 The screenshots use a synthetic account and sessions in the local dashboard.
 
-![Seven days of activity with Friday selected at 7,400 tokens and 45.8% of the weekly total. The conversation ranking shows one excluded conversation and both percentage settings.](docs/images/dashboard-demo.png)
+![Seven days of activity with a selected day at 7,400 tokens and 45.8% of the weekly total. The conversation ranking shows one excluded conversation and both percentage settings.](docs/images/dashboard-demo.png)
 
 <details>
 <summary>See an example roast</summary>
 
-![A roast linking to the named conversation, the matching request, the reasoning behind the tip, and what to try next](docs/images/roast-demo.png)
+![A review of intent labels with the original request, the follow-up asking for another batch, and a suggested format for reporting mismatches](docs/images/roast-demo.png)
 
 </details>
 
@@ -57,7 +57,9 @@ If no files appear, **Settings → Data sources → Choose Codex folder** lets y
 - **Top usage → By conversation** puts **Exclude** on each row. Hiding a conversation also hides its linked agents. Open **Restore excluded (N)** and choose **Restore** beside the conversation to bring it back.
 - **Full period** keeps the original percentages. If one chat used 400 of the week’s 1,000 observed tokens, it stays at 40% when you hide another chat. Choose **Included only** to divide by the tokens still visible. The ranking and chart use the same setting, and the app remembers your choice.
 - **Usage over time** shows one column per day in the 7-day and 30-day views. Hover, tap, or focus a column to see its exact token count and share of the selected period. A hatched mark means the device has no record for that day. A measured day with all its conversations excluded shows zero included tokens.
-- **Cycle** uses the selected quota window. When Codex supplies a reset and duration, the app can estimate the start and labels that estimate. With no usable dates, it shows the last seven days. Choose **Set cycle start** in the chart to enter your own date and time, or **Use automatic dates** to switch back. The roast uses the same cycle dates.
+- **Cycle** shows the quota window, start time and time zone used by the chart, ranking and roast. A recorded reset still counts after it passes while the next quota reading is pending. An estimated start or a seven-day fallback is labeled. Choose **Set cycle start** to enter a date from your account.
+- **By conversation** lists chats with measured tokens inside those dates, even if an older chat was resumed or its records span several files. Each row gives the last counted activity. A separate list shows conversations with a dated local user turn but no measured tokens. **Which activity is included?** shows the last scan and its coverage.
+- **Pace** gives a budget for the time left. With 50% of a weekly allowance left for four days, aim for about 12.5% of the full allowance each day. A saved reading is labeled with the time when that budget applied.
 
 ## Run from the terminal
 
@@ -73,7 +75,7 @@ Open the [local dashboard](http://127.0.0.1:4173) or [compact view](http://127.0
 
 The source build also supports **Connect Codex**. Individual source controls are available under **Settings → Data sources**.
 
-- **Read sessions from the configured Codex folder** reads `sessions/` and `archived_sessions/`. The rankings show activity observed in those files during the selected period.
+- **Read sessions from the configured Codex folder** reads `sessions/`, `archived_sessions/`, and session files indexed inside the selected Codex home. The rankings use activity dates recorded in those files.
 - **Read quota and available models from Codex** queries the App Server using the active Codex account. Manual readings are available when the account or CLI version lacks quota support.
 
 To change the sessions directory or port, use `npm start -- --sessions-home "/path/to/codex" --port 4174`. The sessions directory affects file collection. The App Server uses the selected CLI’s own sign-in and configuration. Use `--codex-bin` to select that executable and `--data-dir` to change the default SQLite directory, `.local-data/`.
@@ -88,7 +90,7 @@ Once connected, open **Roast me** and choose a period. The dashboard automatical
 
 Each finding names the conversation and links back to its usage breakdown. It shows what happened, why it matters, and what to try. For a recognized task, the example can display the actual request from that turn. For delegated work, the card identifies the parent conversation and the agent that supplied the example.
 
-A matched task can yield a model, effort, or workflow suggestion. For other conversations, recorded input, output, or reasoning can support a practical tip. Open **How we got this tip** to see how the app linked the task, reasoning effort, and tokens. It is an experiment for next time. The app has not measured individual savings or tested the alternative’s quality.
+If you ask for “another batch” during an intent review, the app can show both your original request and the follow-up. One suggestion is to keep the same criteria and ask for the expected intent and reason for each mismatch. The displayed token count covers the follow-up turn. If the task is unclear, token volume alone cannot produce a tip. Open **How we got this tip** to inspect the evidence behind each suggestion. Individual savings and quality are unmeasured.
 
 The roast uses the measured example. A translation can supply the number of source words, target language, model and effort. A delegation roast can quote the number of linked agents and their share of that conversation’s tokens.
 

@@ -130,13 +130,13 @@
   {
     "id": "R08",
     "version": "1.0.0",
-    "status": "active",
+    "status": "retired",
     "source_ids": [
       "S8"
     ],
     "verified_at": "2026-12-05",
     "effective_from": "2026-12-04",
-    "effective_to": null,
+    "effective_to": "2026-12-05",
     "scope": "Local workflow experiment based on observed token components.",
     "required_evidence": [
       "observed_token_components"
@@ -155,13 +155,13 @@
   {
     "id": "R09",
     "version": "1.0.0",
-    "status": "active",
+    "status": "retired",
     "source_ids": [
       "S8"
     ],
     "verified_at": "2026-12-05",
     "effective_from": "2026-12-04",
-    "effective_to": null,
+    "effective_to": "2026-12-05",
     "scope": "Local workflow experiment based on observed token components.",
     "required_evidence": [
       "observed_token_components"
@@ -180,13 +180,13 @@
   {
     "id": "R10",
     "version": "1.0.0",
-    "status": "active",
+    "status": "retired",
     "source_ids": [
       "S8"
     ],
     "verified_at": "2026-12-05",
     "effective_from": "2026-12-04",
-    "effective_to": null,
+    "effective_to": "2026-12-05",
     "scope": "Local workflow experiment based on observed token components.",
     "required_evidence": [
       "observed_token_components"
@@ -232,13 +232,13 @@
   {
     "id": "R11",
     "version": "1.0.0",
-    "status": "active",
+    "status": "retired",
     "source_ids": [
       "S8"
     ],
     "verified_at": "2026-12-05",
     "effective_from": "2026-12-04",
-    "effective_to": null,
+    "effective_to": "2026-12-05",
     "scope": "Local workflow experiment based on observed token components.",
     "required_evidence": [
       "observed_token_components"

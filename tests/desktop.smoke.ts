@@ -51,8 +51,11 @@ test('installed app opens its own local dashboard with demo mode absent', { time
       if (helper) await window.getByRole('dialog').getByRole('button', { name: 'Sign in with ChatGPT' }).waitFor();
       await window.getByRole('button', { name: 'Close settings' }).click();
       await window.getByLabel('67% used').waitFor();
+      await window.getByText(/of your full weekly allowance per day/).waitFor();
       await window.getByRole('button', { name: 'Cycle', exact: true }).click();
       await window.getByText('Start estimated from the recorded reset and window length.').waitFor();
+      await window.getByRole('button', { name: 'By conversation' }).click();
+      await window.getByText('1 conversation with measured tokens · Weekly').waitFor();
       await window.getByRole('button', { name: '7 days', exact: true }).click();
       await window.getByRole('button', { name: 'By conversation' }).click();
       assert.equal(await window.locator('.day-column').count(), 7);

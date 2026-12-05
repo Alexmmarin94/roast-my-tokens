@@ -26,14 +26,15 @@ export function RoastResults({ usageTips, automatic, connection, scanning, hasEv
     void work().then(count => setMessage(count ? `Found ${count} task observations.` : 'No supported tasks found in those sessions.'), () =>
       setMessage('Those sessions could not be analyzed.')).finally(() => setBusy(false));
   }
-  function example(thread: string, turn: string | null | undefined, at: number, model: string, effort: string | null) {
+  function example(thread: string, turn: string | null | undefined, at: number, model: string, effort: string | null, task = true, priorTurn?: string | null) {
     const root = rootOf(thread);
     return <div className="conversation-context">
       <span className="context-label">{isAgent(root) ? 'Agent activity · parent conversation unavailable' : 'Conversation'}</span>
       <button className="conversation-link" type="button" onClick={() => openConversation(root)}>{threadLabel(root)} <ArrowRight size={14}/></button>
       {root !== thread && <span className="context-agent">Agent in this conversation · {threadLabel(thread)}</span>}
       <span className="context-meta">{formatDate(at, zone, { month: 'short', day: 'numeric' })} · {clock(at, zone)} · {model}{effort && ' · ' + effort + ' effort'}</span>
-      {readRequest && !isAgent(root) && <RequestExcerpt thread={root} turn={root === thread ? turn : null} read={readRequest}/>}
+      {readRequest && task && priorTurn && root === thread && <RequestExcerpt thread={thread} turn={priorTurn} read={readRequest} label="Earlier request that set the task"/>}
+      {readRequest && task && turn && root === thread && <RequestExcerpt thread={thread} turn={turn} read={readRequest}/>}
     </div>;
   }
   return <>
@@ -82,16 +83,16 @@ export function RoastResults({ usageTips, automatic, connection, scanning, hasEv
       {usageTips.map(tip => <article className="card finding" key={tip.id}>
         <div className="eyebrow"><Sparkles size={14}/> {tip.topic} · {tip.evidence}</div>
         <h2>{tip.punchline}</h2>
-        {example(tip.thread, tip.turn, tip.at, tip.observedModel, tip.effort)}
+        {example(tip.thread, tip.turn, tip.at, tip.observedModel, tip.effort, tip.evidence === 'Task request', tip.priorTurn)}
         <h3>What happened</h3><p>{tip.observation}</p>
         <h3>Why this matters</h3><p>{tip.rationale ?? 'Use this measured example as the starting point for the suggested workflow comparison.'}</p>
         <div className="finding-tip"><strong>Try this next time</strong><p>{tip.advice}</p></div>
-        <details><summary>How we got this tip <ChevronDown size={13}/></summary><p>{tip.evidence === 'Task request' ? 'A local rule recognized an explicit request and matched usage from the same turn.' : 'We compared recorded token counts within the selected period.'} The example includes activity on {formatDate(tip.at, zone, { month: 'short', day: 'numeric' })}. This is a workflow experiment. Savings and quality are untested. Rule {tip.id} v{tip.version} · Catalog {tip.catalogVersion}.</p>
+        <details><summary>How we got this tip <ChevronDown size={13}/></summary><p>{tip.priorTurn ? 'We matched the follow-up to an earlier task in this thread. The token count covers the follow-up turn.' : tip.evidence === 'Task request' ? 'A local rule recognized an explicit request and matched usage from the same turn.' : 'Codex linked the agent threads to this conversation. The totals cover their activity in the selected period.'} The example includes activity on {formatDate(tip.at, zone, { month: 'short', day: 'numeric' })}. This is a workflow experiment. Savings and quality are untested. Rule {tip.id} v{tip.version} · Catalog {tip.catalogVersion}.</p>
           <ul>{tip.sources.map(source => <li key={source.id}><a href={source.url} target="_blank" rel="noreferrer">{source.scope}</a></li>)}</ul></details>
       </article>)}
     </> : <div className="card empty-roast"><Flame size={25}/>
       <h2>{scanning ? 'Reading your conversations…' : !hasEvents ? 'No recorded activity in this period' : 'No supported tip for these records'}</h2>
-      <p>{scanning ? 'Tips appear as soon as the local scan completes.' : !hasEvents ? 'Choose a period with activity, or check your Codex folder in Settings.' : 'The available records did not support a recommendation under the current catalog.'}</p>
+      <p>{scanning ? 'Tips appear as soon as the local scan completes.' : !hasEvents ? 'Choose a period with activity, or check your Codex folder in Settings.' : 'Your usage is included in Top usage. A tip needs a recognizable request linked to its turn, or measured work from linked agents.'}</p>
     </div>}
   </>;
 }

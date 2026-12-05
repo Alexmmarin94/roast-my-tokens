@@ -108,6 +108,13 @@ main { padding-top: 37px; }
 .activity-card > .segmented { align-self: flex-start; margin-top: 13px; }
 #activity-content { flex: 1 0 auto; min-width: 0; display: flex; flex-direction: column; }
 .cycle-range { margin-top: 8px; padding: 8px 10px; border-left: 2px solid var(--accent); background: color-mix(in srgb,var(--accent) 5%,transparent); }
+.cycle-window { display: flex; align-items: center; gap: 8px; margin-bottom: 5px; font-size: 11px; color: var(--muted); }
+.cycle-window select { max-width: 70%; background: var(--panel); color: var(--text); border: 1px solid var(--line); padding: 3px 6px; border-radius: 4px; }
+.cycle-coverage { display: grid; gap: 3px; margin: 6px 0 10px; font-size: 11px; color: var(--muted); }
+.cycle-coverage strong { color: var(--text); }
+.cycle-coverage summary, .pace details summary { cursor: pointer; color: var(--muted); }
+.cycle-coverage p { margin: 5px 0; }
+.pace details { margin-top: 5px; font-size: 10px; }
 .cycle-summary, .cycle-form { display: flex; align-items: center; justify-content: space-between; gap: 5px 12px; flex-wrap: wrap; }
 .cycle-summary strong, .cycle-summary small { display: block; }
 .cycle-summary strong { color: var(--text); font-size: 12px; }

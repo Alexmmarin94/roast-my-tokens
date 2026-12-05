@@ -26,6 +26,7 @@ export function userRequest(text: string) {
 
 export type ThreadContext = { parent?: string; project?: string; agent?: string; isAgent?: boolean };
 export type ThreadContexts = Record<string, ThreadContext>;
+export type TurnActivity = { thread: string; turn: string; at: number };
 
 export function projectName(path: unknown) {
   return typeof path === 'string' ? displayTitle(path.split(/[\\/]/).filter(Boolean).at(-1)) ?? undefined : undefined;
@@ -35,7 +36,7 @@ export function projectName(path: unknown) {
 export function conversationRoots(events: { thread: string; parent: string | null }[], contexts: ThreadContexts) {
   const links = new Map<string, string | null>();
   function link(id: string, parent?: string | null) {
-    if (!parent || id === parent) return;
+    if (!parent || id === parent || contexts[id]?.isAgent === false) return;
     if (!links.has(id)) links.set(id, parent);
     else if (links.get(id) !== parent) links.set(id, null);
   }

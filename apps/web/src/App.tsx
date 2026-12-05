@@ -6,10 +6,10 @@ import type { Period } from '../../../packages/domain/analytics.ts';
 import { emptyData, importMetadata, mergeData, totalTokens } from '../../../packages/domain/data.ts';
 import type { Availability, Dataset, Quota, UsageEvent } from '../../../packages/domain/data.ts';
 import { conversationRoots } from '../../../packages/domain/conversations.ts';
-import type { ThreadContexts } from '../../../packages/domain/conversations.ts';
+import type { ThreadContexts, TurnActivity } from '../../../packages/domain/conversations.ts';
 import type { Rollout } from '../../../packages/adapters/rollout.ts';
 import { RequestExcerpt } from './RequestExcerpt.tsx';
-import { parseRollout, selectRollouts } from '../../../packages/adapters/rollout.ts';
+import { mergeRolloutEvents, parseRollout, selectRollouts } from '../../../packages/adapters/rollout.ts';
 import { findRoasts, findUsageTips, findWorkflowTips, roastLimit } from '../../../packages/domain/roast.ts';
 import { demoAvailability, demoData, demoRequest, demoTasks } from '../../../fixtures/synthetic/demo.ts';
 import { Pace } from './Pace.tsx';
@@ -30,9 +30,9 @@ import { localData, readPreference, savedCollection, savePreference } from './st
 type View = '/' | '/compact' | '/roast';
 type Status = { plan?: string | null; workspace?: string | null; files: number; gaps: number; scanAt: number | null; account: string | null; accountAt: number | null;
   accountState: AccountState; canChooseFolder: boolean; accountError: boolean; models: Availability[]; modelsAt: number | null };
-type Insights = { contexts: ThreadContexts; titles: Record<string, string>; tasks: TaskEvidence[] };
-const noInsights: Insights = { contexts: {}, titles: {}, tasks: [] };
-type Collection = { data: Dataset; status: Status; insights?: Insights; selected?: boolean };
+type Insights = { contexts: ThreadContexts; titles: Record<string, string>; tasks: TaskEvidence[]; turns?: TurnActivity[] };
+const noInsights: Insights = { contexts: {}, titles: {}, tasks: [], turns: [] };
+type Collection = { data: Dataset; status: Status; insights?: Insights; selected?: boolean; discarded?: string[] };
 const browserDemo = import.meta.env.MODE === 'browser-demo';
 const route = (): View => location.pathname === '/compact' ? '/compact' : location.pathname === '/roast' ? '/roast' : '/';
 const periodLabels: Record<Period, string> = { today: 'Day', week: 'Week', month: 'Month', cycle: 'Cycle' };
@@ -85,8 +85,9 @@ export default function App() {
   const [roastPeriod, setRoastPeriod] = useState<Period>('week');
   const [insights, setInsights] = useState<Insights>(noInsights);
   const [importTitles, setImportTitles] = useState<Record<string, string>>({});
-  const importedFiles = useRef(new Map<string, File>());
+  const importedFiles = useRef(new Map<string, Map<string, File>>());
   const [importContexts, setImportContexts] = useState<ThreadContexts>({});
+  const [importTurns, setImportTurns] = useState<TurnActivity[]>([]);
   const focusConversation = useRef<string | null>(null);
   const [collectorState, setCollectorState] = useState<'checking' | 'offline' | 'ready'>('checking');
   const [loginUrl, setLoginUrl] = useState<string | null>(null);
@@ -116,6 +117,10 @@ export default function App() {
   const [now, setNow] = useState(Date.now);
   const [demoClock] = useState(now);
   const [imported, setImported] = useState<Dataset>(emptyData);
+  const legacyImportIds = useRef(new Set<string>());
+  useEffect(() => {
+    legacyImportIds.current = new Set(imported.events.filter(row => row.method === 'cumulative_delta').map(row => row.id));
+  }, [imported.events]);
   const [collection, setCollection] = useState<Collection | null>(null);
   const [offlineData, setOfflineData] = useState<Dataset>(emptyData);
   const [offlineKnown, setOfflineKnown] = useState(false);
@@ -177,8 +182,10 @@ export default function App() {
         queue.current = { files: false, account: false, retry: false };
         const details = insightsAllowed.current;
         const results = await Promise.allSettled([
-          next.files ? collectorRequest(details ? 'scan?insights=1' : 'scan', 'POST').then(response => {
+          next.files ? collectorRequest('scan?insights=' + Number(details) + '&reconcile=' + Number(legacyImportIds.current.size > 0), 'POST').then(async response => {
             if (details && insightsAllowed.current && response.insights) setInsights(response.insights);
+            const invalid = response.discarded?.filter(id => legacyImportIds.current.has(id));
+            if (invalid?.length) setImported(await localData(emptyData, invalid));
             receive(response); return response;
           }) : Promise.resolve(null),
           next.account ? collectorRequest(next.retry ? 'account?retry=1' : 'account', 'POST').then(response => { receive(response); return response; }) : Promise.resolve(null),
@@ -218,12 +225,10 @@ export default function App() {
   }
 
   const demo = useMemo(() => demoData(demoClock, zone), [demoClock, zone]);
-  // Use one source for local Codex activity. Quota readings stay independent of session totals.
   const realData = useMemo(() => {
     const collected = collection?.data ?? offlineData;
     const merged = mergeData(imported, { ...collected, events: [] });
-    const collectedThreads = new Set(collected.events.map(event => event.thread));
-    return { ...merged, events: [...collected.events, ...imported.events.filter(event => !collectedThreads.has(event.thread))] };
+    return { ...merged, events: mergeRolloutEvents(imported.events, collected.events) };
   }, [imported, collection, offlineData]);
   const data = mode === 'demo' ? demo : realData;
   const windowNow = mode === 'demo' ? Math.max(now, demoClock + 1) : now;
@@ -232,7 +237,7 @@ export default function App() {
   const liveAccount = accountState === 'connected' ? collection?.status.account : null;
   const account = accounts.includes(accountChoice) ? accountChoice
     : accounts.find(id => id === liveAccount) ?? (captureAccount && accounts.includes(logAccount) ? logAccount : undefined) ?? data.quotas.reduce<Quota | undefined>((latest, item) => !latest || item.at >= latest.at ? item : latest, undefined)?.account;
-  const accountQuotas = data.quotas.filter(item => item.account === account);
+  const accountQuotas = useMemo(() => data.quotas.filter(item => item.account === account), [data.quotas, account]);
   const allWindows = latestWindows(accountQuotas);
   const currentWindows = currentQuotaWindows(accountQuotas, captureAccount && account === liveAccount
     ? collection?.status.accountAt ?? null : null, windowNow, bundle.app_defaults.stale_after_seconds * 1000, mode === 'demo');
@@ -249,20 +254,26 @@ export default function App() {
   const stale = Boolean(quota?.provenance === 'provider_reported'
     && (quota.source === 'session_log' || accountUnavailable || (!collection && offlineKnown) || now - quota.at > bundle.app_defaults.stale_after_seconds * 1000));
   const savedWindows = allWindows.filter(row => row.reset != null && row.reset > windowNow && row.at <= windowNow + 5_000);
-  const cycleWindow = quota ?? allWindows.find(row => row.window === windowChoice)
-    ?? savedWindows.find(row => row.duration === 10080 && row.window.startsWith('codex:')) ?? savedWindows[0] ?? allWindows[0];
+  const weekly = allWindows.find(row => row.duration === 10080 && (mode === 'demo' || row.window.startsWith('codex:'))
+    && row.at <= windowNow + 5000 && row.reset && row.reset + 7 * 86400000 > windowNow);
+  const cycleChoices = windows.length ? [...windows, ...(weekly && !windows.some(row => row.window === weekly.window) ? [weekly] : [])] : allWindows;
+  const cycleWindow = cycleChoices.find(row => row.window === windowChoice) ?? weekly ?? quota
+    ?? savedWindows[0] ?? allWindows[0];
   const cycleScope = JSON.stringify([mode, account ?? '', cycleWindow?.window ?? '']);
   const currentReset = cycleWindow?.reset && cycleWindow.reset > windowNow ? cycleWindow.reset : null;
   const customCycle = cycleStarts[cycleScope];
-  const cycle = activityCycle(cycleWindow, windowNow, zone, customCycle?.reset === currentReset ? customCycle.start : null,
-    !!cycleWindow && fixedWindows.includes(cycleWindow.account + '/' + cycleWindow.window), !!quota);
+  const automaticCycle = activityCycle(cycleWindow, windowNow, zone, null, !!cycleWindow && fixedWindows.includes(cycleWindow.account + '/' + cycleWindow.window),
+    !!quota && quota.window === cycleWindow?.window, accountQuotas);
+  const cycle = customCycle?.reset === currentReset
+    ? activityCycle(cycleWindow, windowNow, zone, customCycle.start, fixed, !!quota, accountQuotas) : automaticCycle;
   function setCycleStart(start: number | null) {
     const next = { ...cycleStarts };
     if (start == null) delete next[cycleScope];
     else next[cycleScope] = { start, reset: currentReset };
     setCycleStarts(next); savePreference('activityCycleStarts', next);
   }
-  const cycleControl = <CycleRange key={cycleScope + '/' + currentReset} cycle={cycle} reading={cycleWindow} zone={zone} now={windowNow} onStart={setCycleStart}/>;
+  const cycleControl = <CycleRange key={cycleScope + '/' + currentReset} cycle={cycle} reading={cycleWindow} choices={cycleChoices} onWindow={setWindowChoice}
+    zone={zone} now={windowNow} onStart={setCycleStart}/>;
   const periodDetail = (selected: Period) => selected === 'cycle' && cycle.source === 'recent'
     ? 'Last 7 days · cycle dates unavailable' : periods.find(item => item.id === selected)?.detail;
   const segment = quota ? quotaSegment(accountQuotas, quota).map(row => fixed ? { ...row, semantics: 'fixed' as const, start: inferredStart } : row) : [];
@@ -270,7 +281,7 @@ export default function App() {
   const interval = periodInterval(period, windowNow, zone, cycle.start);
   const roastInterval = periodInterval(roastPeriod, windowNow, zone, cycle.start);
   const chartQuotas = period === 'cycle' && cycle.source !== 'recent' && cycleWindow
-    ? within(quota ? segment : quotaSegment(accountQuotas, cycleWindow), interval) : [];
+    ? within(quota?.window === cycleWindow.window ? segment : quotaSegment(accountQuotas, cycleWindow), interval) : [];
   const contexts = useMemo(() => mode === 'demo' ? {} : { ...importContexts, ...(captureFiles && autoInsights ? insights.contexts : {}) }, [mode, importContexts, captureFiles, autoInsights, insights.contexts]);
   const roots = useMemo(() => conversationRoots(data.events, contexts), [data.events, contexts]);
   const rootOf = (id: string) => roots.get(id) ?? id;
@@ -287,7 +298,17 @@ export default function App() {
   const bucketUnit = activityBucketUnit(period, cycle, cycleWindow, windowNow);
   const buckets = tokenBuckets(periodEvents, interval, period, zone, mode === 'demo', { unit: bucketUnit, include: exclude.length ? included : undefined });
   const rankRows = rankings(active, rank, roots);
-  const hasExcludedActivity = !rankRows.length && periodEvents.length > 0;
+  const unmetered = new Map<string, number>();
+  if (rank === 'thread' && period === 'cycle' && mode === 'local') {
+    const measured = new Set(periodEvents.filter(event => totalTokens(event) > 0).map(event => rootOf(event.thread)));
+    const turns = [...importTurns, ...(captureFiles && autoInsights ? insights.turns ?? [] : [])];
+    for (const turn of within(turns, interval)) {
+      const root = rootOf(turn.thread);
+      if (!measured.has(root) && !excludedIds.has(root) && !excludedIds.has(turn.thread)) unmetered.set(root, Math.max(unmetered.get(root) ?? 0, turn.at));
+    }
+  }
+  const hasExcludedActivity = !rankRows.length && fullVolume > 0 && !volume;
+  const unplaced = volume - buckets.reduce((n, bucket) => n + (bucket.value ?? 0), 0);
   const originalTokens = new Map<string, number>();
   if (rank === 'thread' && showExcluded && excludedIds.size) {
     for (const event of periodEvents) {
@@ -347,8 +368,11 @@ export default function App() {
         if (typeof text === 'string') return text;
       }
     }
-    const file = importedFiles.current.get(id);
-    return file ? parseRollout(await file.text(), true, true, turn).request : null;
+    for (const file of importedFiles.current.get(id)?.values() ?? []) {
+      const request = parseRollout(await file.text(), true, true, turn).request;
+      if (request) return request;
+    }
+    return null;
   }, [privateMode, mode, availableCollector, autoInsights, captureFiles]);
   function openConversation(id: string) {
     const root = rootOf(id);
@@ -364,14 +388,14 @@ export default function App() {
   const slots = roastLimit(roastPeriod) - findings.length;
   const workflows = view === '/roast' && mode === 'local' && slots > 0 ? findWorkflowTips(bundle, roastEvents, reviewedTasks, windowNow, findings.map(tip => tip.kind)).slice(0, slots) : [];
   const usageTips = [...workflows, ...(view === '/roast' && mode === 'local' && workflows.length < slots
-    ? findUsageTips(bundle, roastEvents, windowNow, slots - workflows.length, !findings.length && !workflows.length, roots) : [])];
+    ? findUsageTips(bundle, roastEvents, windowNow, slots - workflows.length, roots) : [])];
   const roastSessions = view === '/roast' ? rankings(roastEvents, 'thread').slice(0, 60).map(row => ({ id: row.id, label: threadLabel(row.id) })) : [];
   const status = collection?.status;
   const updatedAt = quota?.at ?? historyWindows[0]?.at ?? status?.scanAt;
   const supplement = useMemo(() => {
-    const seen = new Set((collection?.data ?? offlineData).events.map(event => event.thread));
-    return seen.size > 0 && imported.events.some(event => !seen.has(event.thread));
-  }, [collection, offlineData, imported.events]);
+    const seen = new Set((collection?.data ?? offlineData).events.map(event => event.id));
+    return seen.size > 0 && realData.events.some(event => !seen.has(event.id));
+  }, [collection, offlineData, realData.events]);
   const sourceLabel = mode === 'demo' ? 'Simulated data' : supplement ? 'Device sessions and imports' : (collection?.data.events.length || offlineData.events.length) ? (!collection && offlineKnown ? 'Last saved sessions' : 'Sessions on this device') : imported.events.length ? 'Imported metadata' : 'No sessions imported';
   const displayName = (id: string | null, observedAt: number) => modelName(bundle, id, observedAt, available.find(model => model.id === id)?.name);
 
@@ -389,9 +413,13 @@ export default function App() {
   }
 
   function rememberFiles(selected: Rollout[], files: Map<Rollout, File>) {
+    setImportTurns(previous => [...new Map([...previous, ...selected.flatMap(page => page.turns)].map(t => [JSON.stringify([t.thread, t.turn]), t])).values()]);
     setImportTitles(previous => ({ ...previous, ...Object.fromEntries(selected.filter(row => row.preview).map(row => [row.thread!, row.preview!])) }));
     setImportContexts(previous => ({ ...previous, ...Object.fromEntries(selected.map(row => [row.thread!, row.context])) }));
-    for (const row of selected) if (row.thread && files.has(row)) importedFiles.current.set(row.thread, files.get(row)!);
+    for (const [page, file] of files) if (page.thread) {
+      const pages = importedFiles.current.get(page.thread) ?? new Map<string, File>();
+      pages.set(JSON.stringify([file.name, file.size, file.lastModified]), file); importedFiles.current.set(page.thread, pages);
+    }
   }
   async function analyzeFiles(files: File[]) {
     if (files.length > 20) throw new Error('Select up to 20 session files at a time.');
@@ -403,8 +431,9 @@ export default function App() {
     const selected = selectRollouts([...candidates.keys()]);
     rememberFiles(selected, candidates);
     const normalized = selected.flatMap(rollout => rollout.events);
-    if (normalized.length) {
-      setImported(await localData({ version: 1, events: normalized, quotas: selected.flatMap(rollout => rollout.quotas) }));
+    const discarded = selected.flatMap(page => page.discarded);
+    if (normalized.length || discarded.length) {
+      setImported(await localData({ version: 1, events: normalized, quotas: selected.flatMap(rollout => rollout.quotas) }, discarded));
       setSource('local');
     }
     return storeTaskRecords(selected.flatMap(rollout => rollout.tasks));
@@ -429,10 +458,11 @@ export default function App() {
     }
     const selected = selectRollouts([...rollouts.keys()]);
     incoming = mergeData(incoming, { version: 1, events: selected.flatMap(rollout => rollout.events), quotas: selected.flatMap(rollout => rollout.quotas) });
-    if (!incoming.events.length && !incoming.quotas.length) throw new Error('No usable readings were found in the selected files.');
+    const discarded = selected.flatMap(page => page.discarded);
+    if (!incoming.events.length && !incoming.quotas.length && !discarded.length && !selected.some(page => page.turns.length)) throw new Error('No usable readings were found in the selected files.');
     rememberFiles(selected, rollouts);
     storeTaskRecords(selected.flatMap(rollout => rollout.tasks));
-    setImported(await localData(incoming)); setSource('local'); setNow(Date.now());
+    setImported(await localData(incoming, discarded)); setSource('local'); setNow(Date.now());
     if (gaps) setNotice(`${gaps} imported records have partial coverage.`);
   }
   async function addManual(row: Quota) {
@@ -468,7 +498,7 @@ export default function App() {
   async function clearData() {
     if (availableCollector) setCollection(await collectorRequest('clear', 'POST'));
     await savedCollection('clear');
-    changeInsights(false); setImportTitles({}); setImportContexts({}); importedFiles.current.clear(); setLoginUrl(null);
+    changeInsights(false); setImportTitles({}); setImportContexts({}); setImportTurns([]); importedFiles.current.clear(); setLoginUrl(null);
     setOfflineData(emptyData); setOfflineKnown(false);
     setCaptureFiles(false); setCaptureAccount(false); savePreference('captureFiles', false); savePreference('captureAccount', false);
     setImported(await localData('clear')); setExclusions([]); setTaskRecords([]); setSource('local');
@@ -562,9 +592,11 @@ export default function App() {
             {historyWindows.length > 0 && <details className="quota-history" open><summary>Last recorded quota</summary>
               <p>{account === logAccount ? 'Codex session log · account unknown' : 'Saved reading · ' + displayedAccount(historyWindows[0].account)}</p>
               <p>These percentages describe the recorded time. The current allowance is unknown.</p>
-              <QuotaWindows rows={historyWindows} zone={zone} now={now} history/>{pastPace && <Pace quota={pastPace} now={pastPace.at} historical/>}</details>}
-            <Pace quota={quota} now={windowNow}/>
-            {pace && !compact && <p className="helper">Recent observed pace · {decimal.format(pace.rate)} points/hour over {coverageHours(pace.coverage)}. At this rate, projected use at reset is {pct(pace.projected)}.</p>}
+              <QuotaWindows rows={historyWindows} zone={zone} now={now} history/>{pastPace && <Pace quota={pastPace} now={pastPace.at} zone={zone} historical/>}</details>}
+            <Pace quota={quota} now={windowNow} zone={zone} historical={stale || (quota?.provenance === 'user_entered' && windowNow - quota.at > 300000)}
+              cycle={quota?.window === cycleWindow?.window ? automaticCycle : undefined}/>
+            {pace && !compact && <details className="helper"><summary>Estimate from recent readings</summary>
+              <p>If usage continues as it did over the last {coverageHours(pace.coverage)}, you would use {pct(pace.projected)} of this allowance by reset.</p></details>}
           </section>
           <section className="card activity-card" aria-labelledby="activity-title">
             <div className="card-heading"><h2 id="activity-title"><span className="section-icon"><BarChart3 size={17}/></span> Usage over time</h2>
@@ -575,7 +607,8 @@ export default function App() {
             <div className="activity-total"><strong>{periodEvents.length || mode === 'demo' ? formatTokens(volume) : '—'}</strong>
               <span>{excludedVolume > 0 ? 'included tokens · ' + integer.format(fullVolume) + ' in the full period' : 'observed tokens'}</span></div>
             <div id="activity-content"><ActivityChart compact={!expanded} key={period} buckets={buckets} quotas={chartQuotas}
-              period={period} unit={bucketUnit} denominator={denominator} shareLabel={shareLabel} zone={zone} pace={pace}/></div>
+              period={period} unit={bucketUnit} denominator={denominator} shareLabel={shareLabel} zone={zone} pace={quota?.window === cycleWindow?.window ? pace : null}/></div>
+            {unplaced > 0 && <p className="helper">{integer.format(unplaced)} included tokens span multiple columns. Their exact timing is unknown.</p>}
             {denominator > 0 && <div className="product-activity">
               <div className="activity-strip" aria-label="Observed token breakdown">
                 {activityProducts.map(([origin, count]) => <span key={origin} className={'product-' + origin} style={{ flexGrow: count }} title={`${productLabels[origin as keyof typeof productLabels]} · ${tokenShare(count, denominator)} of ${shareLabel}`}/>)}
@@ -604,6 +637,14 @@ export default function App() {
                   onClick={() => { setPercentageBasis(basis); savePreference('percentageBasis', basis); }}>
                   {basis === 'full' ? 'Full period' : 'Included only'}</button>)}
               </div></div>}
+            {rank === 'thread' && period === 'cycle' && <div className="cycle-coverage">
+              <strong>{rankRows.length} {rankRows.length === 1 ? 'conversation' : 'conversations'} with measured tokens · {cycleWindow && cycle.source !== 'recent' ? windowLabel(cycleWindow) : 'Activity range'}</strong>
+              <span>{readingTime(cycle.start, zone)} to {readingTime(windowNow, zone)} ({zone})</span>
+              {mode === 'local' && <details><summary>Which activity is included?</summary>
+                <p>These totals use dated token records from local Codex sessions and imports. Account quota can also include ChatGPT and work on other devices.</p>
+                {collection?.status.scanAt && <p>Last scan {readingTime(collection.status.scanAt, zone)} · {collection.status.files} session files · {collection.status.gaps} gaps in the records.</p>}
+                <button className="text-button" type="button" onClick={() => setSettings(true)}>Check data sources</button>
+              </details>}</div>}
             {rank === 'thread' && excludedConversations.length > 0 && <ul id="excluded-conversations" aria-label="Excluded conversations" hidden={!showExcluded}>
               {excludedConversations.map(id => <li key={id}><span>{threadLabel(id)}
                 <small>{originalTokens.has(id) ? integer.format(originalTokens.get(id)!) + ' tokens · ' + tokenShare(originalTokens.get(id)!, fullVolume) + ' of period total'
@@ -618,7 +659,8 @@ export default function App() {
                 onClick={() => setOpened(opened === row.id ? null : row.id)}>
                 <span className="rank-index">{String(index + 1).padStart(2, '0')}</span>
                 <span className="rank-name"><strong>{rank === 'model' ? displayName(row.model, row.observedAt) : threadLabel(row.id)}</strong>
-                  <small>{rank === 'thread' && !privateMode && contexts[row.id]?.project ? contexts[row.id].project + ' · ' : ''}{[...row.origins].map(origin => productLabels[origin]).join(' · ')}</small></span>
+                  <small>{rank === 'thread' && !privateMode && contexts[row.id]?.project ? contexts[row.id].project + ' · ' : ''}{rank === 'thread' && !row.threads.has(row.id) ? 'Linked agent activity only' : [...row.origins].map(origin => productLabels[origin]).join(' · ')}</small>
+                  {rank === 'thread' && period === 'cycle' && <small>Last counted {readingTime(row.observedAt, zone)}</small>}</span>
                 <span className="rank-bar" aria-hidden="true"><i style={{ width: (denominator ? row.tokens / denominator * 100 : 0) + '%' }}/></span>
                 <span className="rank-value"><strong>{formatTokens(row.tokens)}</strong><small>{tokenShare(row.tokens, denominator)}</small></span><ChevronRight size={14} className={opened === row.id ? 'down' : ''}/>
               </button>
@@ -630,7 +672,7 @@ export default function App() {
                 {denominator > 0 && <> {tokenShare(row.tokens, denominator)} of {shareLabel} ({integer.format(denominator)} tokens).</>}</p>
                 {rank === 'thread' && <>
                   <h3>{threadLabel(row.id)}</h3>
-                  <p>{!privateMode && contexts[row.id]?.project && <>Project · {contexts[row.id].project} · </>}Last activity {readingTime(row.observedAt, zone)}</p>
+                  <p>{!privateMode && contexts[row.id]?.project && <>Project · {contexts[row.id].project} · </>}Counted activity from {readingTime(row.firstAt, zone)} to {readingTime(row.observedAt, zone)}.</p>
                   {!privateMode && !isAgent(row.id) && <RequestExcerpt thread={row.id} read={readRequest}/>}
                   {isAgent(row.id) && rootOf(row.id) === row.id && <p>Codex did not record the parent conversation for this agent.</p>}
                   <p>Models · {[...row.models].map(id => displayName(id, row.observedAt)).join(', ') || 'Unknown'}</p>
@@ -644,10 +686,14 @@ export default function App() {
                 <p>Effort · {[...row.effort].map(([key, value]) => `${key} (${formatTokens(value)})`).join(', ')}</p>
                 <p>Speed · {[...row.speed].map(([key, value]) => `${key} (${formatTokens(value)})`).join(', ')}</p>
               </div>}</div>)}
-            </div> : <div className="ranking-empty"><span>{hasExcludedActivity ? 'All conversations with activity in this period are excluded.' : 'No usage recorded in this period.'}</span>
+            </div> : <div className="ranking-empty"><span>{hasExcludedActivity ? 'All conversations with activity in this period are excluded.' : unmetered.size ? 'No token counts recorded for these turns.' : 'No usage recorded in this period.'}</span>
               {mode === 'local' && !hasExcludedActivity && <button className="text-button" type="button" onClick={() => setSettings(true)}>Add data <ArrowRight size={14}/></button>}</div>}
             {rankRows.length > (compact ? 3 : 5) && <button className="text-button all-rows" type="button" onClick={() => setShowAll(!showAll)}>{showAll ? 'Show fewer' : 'Show all'} <ChevronRight size={14}/></button>}
-            {mode === 'local' && collection?.data.events.length && imported.events.length ? <p className="helper">Device records take priority when an imported conversation overlaps.</p> : null}
+            {unmetered.size > 0 && <details className="cycle-coverage" open><summary>Conversations with activity but no measured tokens ({unmetered.size})</summary>
+              <p>Codex recorded a user turn in this range. Its token share is unknown.</p>
+              <ul>{[...unmetered].sort((a, b) => b[1] - a[1]).map(([id, at]) => <li key={id}>{threadLabel(id)} · {readingTime(at, zone)}</li>)}</ul>
+            </details>}
+            {mode === 'local' && collection?.data.events.length && imported.events.length ? <p className="helper">Matching usage records from the device and imports are counted once.</p> : null}
           </section>
           <aside className="card roast-card"><div className="roast-orbit" aria-hidden="true"/><div className="roast-copy">
             <span className="roast-emblem"><Flame size={23}/></span><h2>Roast me</h2>

@@ -8,7 +8,7 @@ export const DAY = 24 * HOUR;
 export type Period = 'today' | 'week' | 'month' | 'cycle';
 export type Interval = { start: number; end: number };
 export type BucketUnit = 'hour' | 'day' | 'month';
-export type ActivityCycle = { start: number; source: 'recorded' | 'fixed' | 'estimated' | 'rolling' | 'custom' | 'recent' };
+export type ActivityCycle = { start: number; source: 'recorded' | 'fixed' | 'estimated' | 'rolling' | 'custom' | 'recent' | 'last_reset' | 'after_change' };
 export const periods: { id: Period; label: string; detail: string }[] = [
   { id: 'today', label: 'Today', detail: 'Since midnight' },
   { id: 'week', label: '7 days', detail: 'Last 7 days' },
@@ -23,22 +23,37 @@ export function periodInterval(period: Period, now: number, zone: string, cycleS
   return { start: local.subtract({ days }).epochMilliseconds, end: now };
 }
 
-export function within<T extends { at: number }>(rows: T[], interval: Interval | null) {
-  return interval ? rows.filter(row => row.at >= interval.start && row.at < interval.end) : [];
+export function within<T extends { at: number; since?: number }>(rows: T[], interval: Interval | null) {
+  return interval ? rows.filter(row => row.at >= interval.start && row.at < interval.end && (row.since == null || row.since >= interval.start)) : [];
 }
 
 // A chart range is independent of quota semantics and never enables a forecast.
 export function activityCycle(reading: Quota | undefined, now: number, zone: string, customStart: number | null,
-  confirmedFixed = false, currentReading = false): ActivityCycle {
+  confirmedFixed = false, currentReading = false, history: Quota[] = []): ActivityCycle {
   if (customStart != null && Number.isSafeInteger(customStart) && customStart >= 0 && customStart <= now) {
     return { start: customStart, source: 'custom' };
   }
-  if (reading && reading.at <= now + 5_000 && (reading.reset != null ? reading.reset > now : currentReading)) {
+  if (reading && reading.at <= now + 5_000) {
     const duration = reading.duration == null ? null : reading.duration * 60_000;
-    if (reading.semantics === 'sliding' && duration != null) return { start: Math.max(0, now - duration), source: 'rolling' };
-    if (reading.start != null && reading.start <= Math.min(now, reading.at)) return { start: reading.start, source: 'recorded' };
-    if (reading.reset != null && duration != null) {
+    const active = reading.reset != null ? reading.reset > now : currentReading;
+    if (active && reading.semantics === 'sliding' && duration != null) return { start: Math.max(0, now - duration), source: 'rolling' };
+    if (active && reading.start != null && reading.start <= Math.min(now, reading.at)) return { start: reading.start, source: 'recorded' };
+    if (!active && reading.reset != null && duration && reading.semantics !== 'sliding' && reading.at < reading.reset
+      && reading.reset <= now && now < reading.reset + duration) return { start: reading.reset, source: 'last_reset' };
+    if (active && reading.reset != null && duration != null) {
       const start = reading.reset - duration;
+      const prior = history.filter(row => row.account === reading.account && row.window === reading.window && row.source === reading.source
+        && row.duration === reading.duration && row.provenance === reading.provenance && row.at < reading.at && row.reset != null)
+        .sort((a, b) => b.at - a.at);
+      let first = reading;
+      for (const previous of prior) {
+        if (previous.reset === reading.reset) { first = previous; continue; }
+        if (previous.reset! > previous.at && previous.reset! <= first.at && previous.reset! > start) {
+          return { start: previous.reset!, source: 'last_reset' };
+        }
+        if (previous.used > first.used && previous.at >= start) return { start: first.at, source: 'after_change' };
+        break;
+      }
       if (start >= 0 && start <= Math.min(now, reading.at + 5_000)) {
         return { start, source: confirmedFixed || reading.semantics === 'fixed' ? 'fixed' : 'estimated' };
       }
@@ -79,6 +94,7 @@ export function tokenBuckets(events: UsageEvent[], interval: Interval | null, pe
   for (const bucket of buckets) {
     while (index < sorted.length && sorted[index].at < bucket.end) {
       const event = sorted[index++];
+      if (event.since != null && event.since < bucket.start) continue;
       bucket.value = (bucket.value ?? 0) + (!include || include(event) ? totalTokens(event) : 0);
     }
   }
@@ -88,14 +104,15 @@ export function tokenBuckets(events: UsageEvent[], interval: Interval | null, pe
 export function rankings(events: UsageEvent[], groupBy: 'model' | 'thread', roots = new Map<string, string>()) {
   const groups = new Map<string, {
     id: string; model: string | null; title?: string; tokens: number; count: number; origins: Set<Experience>;
-    effort: Map<string, number>; speed: Map<string, number>; models: Set<string>; parent: string | null; observedAt: number; threads: Map<string, number>;
+    effort: Map<string, number>; speed: Map<string, number>; models: Set<string>; parent: string | null; observedAt: number; firstAt: number; threads: Map<string, number>;
   }>();
   for (const event of events) {
+    if (!totalTokens(event)) continue;
     const key = groupBy === 'model' ? event.model ?? 'unknown-model' : roots.get(event.thread) ?? event.thread;
     let group = groups.get(key);
     if (!group) {
       group = { id: key, model: event.model, title: event.title, tokens: 0, count: 0, origins: new Set(),
-        effort: new Map(), speed: new Map(), models: new Set(), parent: event.parent, observedAt: event.at, threads: new Map() };
+        effort: new Map(), speed: new Map(), models: new Set(), parent: event.parent, observedAt: event.at, firstAt: event.at, threads: new Map() };
       groups.set(key, group);
     }
     const tokens = totalTokens(event);
@@ -103,6 +120,7 @@ export function rankings(events: UsageEvent[], groupBy: 'model' | 'thread', root
     group.threads.set(event.thread, (group.threads.get(event.thread) ?? 0) + tokens);
     group.count++;
     group.observedAt = Math.max(group.observedAt, event.at);
+    group.firstAt = Math.min(group.firstAt, event.at);
     group.origins.add(event.origin);
     if (event.model) group.models.add(event.model);
     group.effort.set(event.effort ?? 'Unknown', (group.effort.get(event.effort ?? 'Unknown') ?? 0) + tokens);

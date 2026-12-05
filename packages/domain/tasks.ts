@@ -1,6 +1,6 @@
 import { z } from 'zod';
 
-export const taskKind = z.enum(['short_translation', 'copy_edit', 'label_change', 'format_conversion', 'short_summary', 'field_extraction', 'debugging', 'write_tests', 'code_review']);
+export const taskKind = z.enum(['short_translation', 'copy_edit', 'label_change', 'format_conversion', 'short_summary', 'field_extraction', 'debugging', 'write_tests', 'code_review', 'intent_review', 'batch_work', 'batch_continuation']);
 export type TaskKind = z.infer<typeof taskKind>;
 const languages = ['English', 'French', 'Spanish', 'German', 'Italian', 'Portuguese', 'Japanese', 'Chinese', 'Korean', 'Arabic'] as const;
 const formats = ['CSV', 'JSON', 'Markdown', 'list', 'table'] as const;
@@ -30,6 +30,7 @@ const details = z.object({
   kind: taskKind, words: z.number().int().positive().optional(), language: z.enum(languages).optional(),
   from: z.enum(formats).optional(), to: z.enum(formats).optional(),
   subject: z.enum(subjects.map(([, label]) => label)).optional(),
+  priorTurn: z.string().min(1).max(120).optional(), priorKind: taskKind.optional(),
 });
 export type TaskDetails = z.infer<typeof details>;
 export const taskEvidence = details.extend({ thread: z.string().min(1).max(120), turn: z.string().min(1).max(120) });
@@ -72,12 +73,17 @@ export function describeTask(text: string): TaskDetails | null {
     || /https?:\/\/|<local_file>|<environment_context>|^\/\w/i.test(clean)) return null;
   // Match a request in the instruction, not words quoted from a log or code block.
   const instructionLine = clean.split(/[:\n]/, 1)[0].slice(0, 360);
+  if (/^(?:(?:(?:do|run|review|check|give me) )?(?:(?:another|one more|the next|next) (?:batch|round|set)|one more|same again)|(?:(?:haz(?:me)?|dame|revisa|comprueba) )?(?:(?:otra|una|la siguiente|siguiente) (?:tanda|ronda)(?: m[áa]s)?|(?:otro|el siguiente) lote(?: m[áa]s)?|otr[oa] m[áa]s))(?:,? (?:please|por favor))?[.!]?$/iu.test(clean)) return { kind: 'batch_continuation', words: wordCount(clean) };
   const workflows: TaskKind[] = [];
+  if (/^(?:review|audit|check|validate|classify|revisa(?:r)?|comprueba|valida(?:r)?|clasifica(?:r)?|audita)\b/i.test(instructionLine)
+    && /\b(?:intents?|intent labels?|intenci[oó]n(?:es)?)\b/i.test(instructionLine)) workflows.push('intent_review');
   if (/^(?:help (?:me )?|ay[úu]dame a )?(?:debug|diagnose|fix|investigate|troubleshoot|investiga(?:r)?|arregla(?:r)?|depura(?:r)?|soluciona(?:r)?|averigua .{0,30}por qu[ée]|why (?:does|is)|por qu[ée])\b/i.test(instructionLine)
     && /\b(?:error|bug|crash(?:es)?|fail(?:s|ure|ing|ed)?|exception|timeout|broken|falla|fallo|bloquea|cierra|incorrect[oa]|no funciona)\b/i.test(clean)) workflows.push('debugging');
   if (/^(?:write|add|create|generate|añade|añadir|escribe|escribir|crea|crear|genera)\s+(?:.{0,32} )?(?:tests?|pruebas)(?:\s|$)/i.test(instructionLine)) workflows.push('write_tests');
   if (/^(?:review|revisa(?:r)?|haz (?:una |un )?revisi[oó]n de)\s+(?:.{0,22} )?(?:pull request|diff|patch|code changes|cambios de c[oó]digo|parche|PR)\b/i.test(instructionLine)) workflows.push('code_review');
   if (workflows.length === 1) return taskSubject(workflows[0], instructionLine);
+  if (!workflows.length && /^(?:review|check|process|compare|classify|inspect|revisa|procesa|compara|clasifica|examina)\b/i.test(instructionLine)
+    && /\b(?:batches|batch|sets? of \d+|lotes?|tandas?|grupos de \d+)\b/i.test(instructionLine)) return { kind: 'batch_work' };
   if (clean.length > 800 || workflows.length > 1) return null;
   const labels = labelChange.exec(clean);
   if (labels) return { kind: 'label_change', words: wordCount(labels[2]) };

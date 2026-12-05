@@ -348,7 +348,7 @@ test('dashboard shows daily bars, one-reading pace and the root conversation beh
       const page = await browser.newPage({ viewport: { width: 1024, height: 650 } });
       await page.goto(origin + '/compact'); await page.getByRole('button', { name: 'Connect Codex' }).click();
       await page.getByLabel('50% used', { exact: true }).waitFor();
-      await page.getByText('7.1 points above the even-use baseline').waitFor();
+      await page.getByText('To make it to reset, aim for about 12.5% of your full weekly allowance per day.').waitFor();
       await page.getByLabel('87% used').waitFor();
       await writeFile(limitFile, JSON.stringify(limits(56, false)));
       await page.getByRole('button', { name: 'Refresh', exact: true }).click();
@@ -404,4 +404,75 @@ test('dashboard shows daily bars, one-reading pace and the root conversation beh
       assert.doesNotMatch(metadata, /weekend couriers|night dispatcher|parcel is ready for collection|Eastern routes/);
     } finally { await browser.close(); }
   } finally { child.kill(); await ended; await rm(dir, { recursive: true, force: true, maxRetries: 3 }); }
+});
+
+test('after a reset the dashboard recovers paginated conversations, removes old replayed usage, and grounds a batch tip in both requests', { timeout: 55_000 }, async () => {
+  const { DatabaseSync } = await import('node:sqlite');
+  const { resetConversations } = await import('../fixtures/synthetic/contracts.ts');
+  const dir = await mkdtemp(join(tmpdir(), 'roast-renewal-')), data = join(dir, 'data');
+  const sessions = join(dir, 'sessions'), archive = join(dir, 'archived_sessions');
+  await Promise.all([mkdir(data), mkdir(sessions), mkdir(archive)]);
+  const now = Date.now() - 15000, sample = resetConversations(now);
+  await Promise.all([writeFile(join(sessions, 'rollout-review.jsonl'), sample.review), writeFile(join(archive, 'rollout-next.jsonl'), sample.batch),
+    writeFile(join(sessions, 'rollout-fork.jsonl'), sample.fork), writeFile(join(archive, 'rollout-idle.jsonl'), sample.idle), writeFile(join(sessions, 'rollout-replay.jsonl'), sample.replay)]);
+  await writeFile(join(dir, 'session_index.jsonl'), Object.entries({ review: 'Review intent labels', fork: 'A separate user conversation',
+    old: 'Inactive before reset', missing: 'Review without token readings' }).map(([id, thread_name]) => JSON.stringify({id, thread_name})).join('\n'));
+  const history = new DatabaseSync(join(dir, 'thread_history_1.sqlite'));
+  history.exec('CREATE TABLE thread_turns(thread_id TEXT, turn_id TEXT, first_user_item_id TEXT, started_at INTEGER)');
+  history.prepare('INSERT INTO thread_turns VALUES (?,?,?,?)').run('missing', 'uncounted', 'user', Math.floor(now / 1000));
+  history.close();
+  // Simulate v0.7 having charged an old cumulative counter when the session was reopened.
+  const db = new DatabaseSync(join(data, 'usage.sqlite'));
+  db.exec('CREATE TABLE events (id TEXT PRIMARY KEY, thread TEXT NOT NULL, at INTEGER NOT NULL, body TEXT NOT NULL)');
+  const replayAt = now - 1000, phantom = { id: 'codex:old:delta:' + replayAt + ':29000/300', at: replayAt, thread: 'old', origin: 'codex',
+    parent: null, model: null, effort: null, speed: null, account: null, method: 'cumulative_delta', provenance: 'locally_observed',
+    tokens: { input: 29000, output: 300, cached: null, reasoning: null } };
+  db.prepare('INSERT INTO events VALUES (?,?,?,?)').run(phantom.id, phantom.thread, phantom.at, JSON.stringify(phantom)); db.close();
+  const limitFile = join(dir, 'limits.json'), resetsAt = Math.floor(sample.start / 1000) + 7 * 86400;
+  await writeFile(limitFile, JSON.stringify({rateLimits:{limitId:'codex',secondary:{usedPercent:6,windowDurationMins:10080,resetsAt}}}));
+  const port = await localPort();
+  const child = spawn(process.execPath, ['apps/collector/server.ts', '--port', String(port), '--sessions-home', dir,
+    '--data-dir', data, '--codex-bin', resolve('fixtures/synthetic/codex-rpc.mjs')], { env: { ...process.env, ROAST_FIXTURE_LIMITS_FILE: limitFile }, stdio: ['ignore', 'pipe', 'pipe'] });
+  const ended = new Promise(resolve => child.once('close', resolve));
+  try {
+    await new Promise<void>((ok, fail) => { child.stdout.once('data', () => ok()); child.once('error', fail); child.once('exit', () => fail(new Error('Collector exited before startup.'))); });
+    const browser = await chromium.launch({ executablePath: process.env.ROAST_CHROMIUM || undefined, args: ['--no-sandbox'] });
+    try {
+      const page = await browser.newPage();
+      const button = (name: string) => page.getByRole('button', { name, exact: true });
+      await page.goto('http://127.0.0.1:' + port);
+      await button('Settings').click();
+      await page.getByRole('dialog').locator('input[accept=".json,.jsonl"]').setInputFiles({ name: 'previous-import.json', mimeType:'application/json',
+        buffer: Buffer.from(JSON.stringify({version:1, events:[phantom], quotas:[]})) });
+      await page.getByText('Import saved in this browser.').waitFor();
+      await button('Close settings').click(); await button('Connect Codex').click();
+      await page.getByLabel('6% used', {exact:true}).waitFor();
+      await button('Cycle').click(); await button('By conversation').click();
+      await page.getByText('2 conversations with measured tokens · Weekly').waitFor();
+      const rows = page.locator('.rank-row');
+      assert.equal(await rows.count(), 2);
+      await rows.filter({hasText:'A separate user conversation'}).waitFor();
+      assert.equal(await rows.filter({hasText:'Inactive before reset'}).count(), 0);
+      await page.getByText('Conversations with activity but no measured tokens (1)').waitFor();
+      await page.locator('.cycle-coverage li').getByText(/Review without token readings/).waitFor();
+      await page.locator('#thread-review').click(); await page.locator('.rank-detail').getByText(/36,940 tokens across 3 records/).waitFor();
+      await button('Exclude Review intent labels').click();
+      await button('Included only').click(); await button('Restore Review intent labels').click();
+      await page.getByText('2 conversations with measured tokens · Weekly').waitFor();
+      await button('Roast my usage').click();
+      const tip = page.getByRole('article').filter({ has: page.getByText('Earlier request that set the task', {exact:true}) });
+      await tip.getByText(sample.earlier, {exact:true}).waitFor(); await tip.getByText('Otra tanda más.', {exact:true}).waitFor();
+      await tip.getByText(/36,040 observed tokens/).waitFor(); await tip.getByText(/Next batch, same criteria/).waitFor();
+      assert.doesNotMatch(await page.locator('main').innerText(), /write a handoff|relevant files|fresh thread/i);
+      await button('Back to dashboard').click();
+      await writeFile(limitFile, JSON.stringify({ rateLimits: { limitId: 'codex', primary: { usedPercent: 18, windowDurationMins: 300, resetsAt: Math.floor(Date.now()/1000) + 3600 } } }));
+      await button('Refresh').click(); await page.getByLabel('18% used', { exact: true }).waitFor();
+      assert.equal(await page.getByLabel('6% used', { exact: true }).count(), 0);
+      await page.getByText('2 conversations with measured tokens · Weekly').waitFor();
+      await button('Hide conversation titles').click();
+      assert.doesNotMatch(await page.locator('main').innerText(), /Review intent labels|A separate user conversation|Review without token readings/);
+      const exported = await page.evaluate(async () => (await fetch('/api/data')).text());
+      assert.doesNotMatch(exported, /Otra tanda|primer lote|Review without token readings/);
+    } finally { await browser.close(); }
+  } finally { child.kill(); await ended; await rm(dir, {recursive:true, force:true, maxRetries:3}); }
 });

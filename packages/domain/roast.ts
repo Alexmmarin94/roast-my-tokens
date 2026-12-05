@@ -22,7 +22,7 @@ function taskByTurn(tasks: TaskEvidence[]) {
     const previous = evidence.get(key);
     if (previous === undefined) evidence.set(key, task);
     else if (previous?.kind !== task.kind) evidence.set(key, null);
-    else if (previous.words !== task.words || previous.language !== task.language || previous.subject !== task.subject || previous.from !== task.from || previous.to !== task.to) {
+    else if (previous.words !== task.words || previous.language !== task.language || previous.subject !== task.subject || previous.from !== task.from || previous.to !== task.to || previous.priorTurn !== task.priorTurn || previous.priorKind !== task.priorKind) {
       evidence.set(key, { kind: task.kind });
     }
   }
@@ -87,64 +87,42 @@ export function findRoasts(bundle: Catalog, events: UsageEvent[], tasks: TaskEvi
   });
 }
 
-export function findUsageTips(bundle: Catalog, events: UsageEvent[], now: number, slots: number, allowBaseline = true, roots = new Map<string, string>()) {
+// A token total cannot establish what the user asked for or whether context was unnecessary.
+// A measured delegation is actionable without the prompt because the child threads are identifiable.
+export function findUsageTips(bundle: Catalog, events: UsageEvent[], now: number, slots: number,
+  grouping: Map<string, string> | boolean = new Map(), legacyRoots = new Map<string, string>()) {
+  const roots = typeof grouping === 'boolean' ? legacyRoots : grouping;
   const active = activeAt(now);
-  const threads = new Map<string, UsageEvent[]>();
+  const rule = bundle.recommendation_rules.find(entry => entry.pattern === 'agent_branches' && active(entry));
+  const template = rule && bundle.roast_templates.find(row => row.id === rule.roast_template_id && active(row));
+  if (slots < 1 || !rule || !template) return [];
+  const groups = new Map<string, { total: number; count: number; records: number; agents: Set<string>; example?: UsageEvent }>();
   for (const event of events) {
-    if ((event.origin !== 'codex' && event.origin !== 'agents') || !totalTokens(event)) continue;
-    const id = roots.get(event.thread) ?? event.thread;
-    const group = threads.get(id) ?? [];
-    group.push(event); threads.set(id, group);
-  }
-  const tips = [];
-  for (const rule of bundle.recommendation_rules.filter(rule => rule.pattern && active(rule))) {
-    const template = bundle.roast_templates.find(row => row.id === rule.roast_template_id && active(row));
-    if (!template || !rule.minimum_tokens || !rule.minimum_records) continue;
-    const groups = [...threads.entries()].map(([root, rows]) => {
-      const metric = (row: UsageEvent) => {
-        switch (rule.pattern) {
-          case 'agent_branches': return row.thread !== root && row.origin === 'agents' ? totalTokens(row) : 0;
-          case 'repeated_input': return row.tokens.input;
-          case 'visible_output': return row.tokens.reasoning == null ? 0 : row.tokens.output - row.tokens.reasoning;
-          case 'reasoning': return row.tokens.reasoning ?? 0;
-          default: return totalTokens(row);
-        }
-      };
-      const example = rows.reduce((a, b) => metric(b) > metric(a) ? b : a);
-      const count = ['visible_output', 'reasoning'].includes(rule.pattern!) ? metric(example) : rows.reduce((n, row) => n + metric(row), 0);
-      const total = rows.reduce((sum, row) => sum + totalTokens(row), 0);
-      const agents = new Set(rows.filter(row => row.origin === 'agents' && row.thread !== root).map(row => row.thread)).size;
-      return { rows, count, example, total, agents };
-    }).filter(group => (rule.pattern !== 'agent_branches' || (group.agents >= (rule.minimum_agents ?? 2) && group.count >= group.total * (rule.minimum_token_share ?? 0)))
-      && group.count >= rule.minimum_tokens! && group.rows.length >= rule.minimum_records!)
-      .sort((a, b) => b.count - a.count || b.example.at - a.example.at);
-    const group = groups[0];
-    if (!group || (rule.pattern === 'baseline' && (tips.length || !slots || !allowBaseline))) continue;
-    const { rows, count, example } = group;
-    const quantity = new Intl.NumberFormat('en').format(count);
-    const agentShare = Math.round(100 * count / group.total);
-    const punchline = renderHeadline(bundle.roast_headlines[template.id + '/' + template.version], template.punchline, {
-      tokens: quantity, records: rows.length + (rows.length === 1 ? ' usage record' : ' usage records'),
-      agents: rule.pattern === 'agent_branches' ? group.agents + (group.agents === 1 ? ' agent' : ' agents') : undefined,
-      share: rule.pattern === 'agent_branches' ? agentShare.toString() : undefined,
-    });
-    let observation: string;
-    switch (rule.pattern) {
-      case 'agent_branches': observation = `${group.agents} linked agents accounted for ${quantity} of this conversation’s ${group.total.toLocaleString('en')} observed tokens (${agentShare}%).`; break;
-      case 'repeated_input': {
-        const cache = rows.every(row => row.tokens.cached != null) ? rows.reduce((n, row) => n + row.tokens.cached!, 0) : null;
-        observation = `${quantity} input tokens across ${rows.length} usage records.` + (cache == null ? ' The cached share is unknown.' : ` ${cache.toLocaleString('en')} were recorded as cached input.`);
-        break;
-      }
-      case 'visible_output': observation = `${quantity} output tokens outside the reasoning count in one usage record.`; break;
-      case 'reasoning': observation = `${quantity} reasoning tokens in one usage record.`; break;
-      default: observation = `${quantity} observed tokens across ${rows.length} usage ${rows.length === 1 ? 'record' : 'records'}, the highest conversation total for this period.`;
+    if (event.origin !== 'agents' && event.origin !== 'codex') continue;
+    const tokens = totalTokens(event);
+    if (!tokens) continue;
+    const root = roots.get(event.thread) ?? event.thread;
+    const group = groups.get(root) ?? { total: 0, count: 0, records: 0, agents: new Set<string>(), example: undefined };
+    group.total += tokens; group.records++;
+    if (event.thread !== root && event.origin === 'agents') {
+      group.agents.add(event.thread); group.count += tokens;
+      if (!group.example || tokens > totalTokens(group.example)) group.example = event;
     }
-    tips.push({ evidence: 'Usage pattern', id: rule.id, version: rule.version, catalogVersion: bundle.bundle_version, topic: template.task_label,
-      thread: example.thread, turn: example.turn, observedModel: modelName(bundle, example.model, example.at), effort: example.effort, rationale: template.rationale, at: example.at, count, observation, punchline,
-      advice: template.fallback_without_quality_evaluation, sources: bundle.sources.filter(source => rule.source_ids.includes(source.id)) });
+    groups.set(root, group);
   }
-  return tips.sort((a, b) => b.count - a.count).slice(0, Math.max(0, slots));
+  const group = [...groups.values()].filter(g => g.example && g.agents.size >= (rule.minimum_agents ?? 2) && g.records >= (rule.minimum_records ?? 2)
+    && g.count >= (rule.minimum_tokens ?? 1) && g.count >= g.total * (rule.minimum_token_share ?? 0))
+    .sort((a, b) => b.count - a.count || b.example!.at - a.example!.at)[0];
+  if (!group) return [];
+  const example = group.example!, share = Math.round(100 * group.count / group.total);
+  const punchline = renderHeadline(bundle.roast_headlines[template.id + '/' + template.version], template.punchline, {
+    agents: group.agents.size + ' agents', share: String(share), tokens: group.count.toLocaleString('en'), records: group.records + ' usage records',
+  });
+  return [{ evidence: 'Usage pattern', id: rule.id, version: rule.version, catalogVersion: bundle.bundle_version, topic: template.task_label,
+    thread: example.thread, turn: example.turn, priorTurn: null as string | null, observedModel: modelName(bundle, example.model, example.at), effort: example.effort,
+    rationale: template.rationale, at: example.at, count: group.count, punchline, advice: template.fallback_without_quality_evaluation,
+    observation: `${group.agents.size} linked agents accounted for ${group.count.toLocaleString('en')} of this conversation’s ${group.total.toLocaleString('en')} observed tokens (${share}%).`,
+    sources: bundle.sources.filter(source => rule.source_ids.includes(source.id)) }];
 }
 
 export function findWorkflowTips(bundle: Catalog, events: UsageEvent[], tasks: TaskEvidence[], now: number, alreadyCovered: TaskKind[]) {
@@ -152,24 +130,36 @@ export function findWorkflowTips(bundle: Catalog, events: UsageEvent[], tasks: T
   const rule = bundle.recommendation_rules.find(entry => entry.id === 'R12' && active(entry));
   if (!rule) return [];
   const evidence = taskByTurn(tasks);
-  const matches = new Map<TaskKind, { event: UsageEvent; tokens: number; total: number }>();
+  const turns = new Map<string, { event: UsageEvent; tokens: number; details: TaskDetails }>();
   for (const event of events) {
     if (!event.turn || event.origin !== 'codex') continue;
-    const kind = evidence.get(turnKey(event.thread, event.turn))?.kind;
+    const key = turnKey(event.thread, event.turn), details = evidence.get(key);
+    if (!details || alreadyCovered.includes(details.kind) || (details.kind === 'batch_continuation' && !details.priorTurn)) continue;
     const tokens = totalTokens(event);
-    if (!kind || alreadyCovered.includes(kind) || !tokens) continue;
-    const prior = matches.get(kind);
-    matches.set(kind, { event: prior && prior.tokens >= tokens ? prior.event : event,
-      tokens: Math.max(prior?.tokens ?? 0, tokens), total: (prior?.total ?? 0) + tokens });
+    if (!tokens) continue;
+    const turn = turns.get(key) ?? { event, tokens: 0, details };
+    turn.tokens += tokens;
+    if (tokens > totalTokens(turn.event)) turn.event = event;
+    turns.set(key, turn);
   }
-  return [...matches].sort((a, b) => b[1].total - a[1].total).flatMap(([kind, { event, tokens }]) => {
-    const template = bundle.roast_templates.find(row => row.workflow_kind === kind && active(row));
+  const matches = new Map<TaskKind, { best: NonNullable<ReturnType<typeof turns.get>>; total: number }>();
+  for (const turn of turns.values()) {
+    const group = matches.get(turn.details.kind) ?? { best: turn, total: 0 };
+    if (turn.tokens > group.best.tokens) group.best = turn;
+    group.total += turn.tokens; matches.set(turn.details.kind, group);
+  }
+  return [...matches].sort((a, b) => b[1].total - a[1].total).flatMap(([kind, { best: { event, tokens, details } }]) => {
+    const eligible = bundle.roast_templates.filter(row => row.workflow_kind === kind && active(row));
+    const template = eligible.find(row => row.prior_kind && row.prior_kind === details.priorKind) ?? eligible.find(row => !row.prior_kind);
     if (!template) return [];
     const amount = new Intl.NumberFormat('en').format(tokens);
+    const observation = kind === 'batch_continuation'
+      ? `The follow-up asked for another batch in the same conversation. Its turn used ${amount} observed tokens.`
+      : `${amount} tokens in the turn requesting ${template.task_label?.toLowerCase()}.`;
     return [{ evidence: 'Task request', id: rule.id + ':' + kind, version: rule.version, catalogVersion: bundle.bundle_version,
-      topic: template.task_label, thread: event.thread, turn: event.turn, observedModel: modelName(bundle, event.model, event.at), effort: event.effort, rationale: template.rationale, at: event.at, count: tokens,
-      observation: `${amount} tokens in a usage record from a turn requesting ${template.task_label?.toLowerCase()}.`,
-      punchline: taskHeadline(bundle, template, evidence.get(turnKey(event.thread, event.turn!)), event, tokens), advice: template.fallback_without_quality_evaluation,
+      topic: template.task_label, thread: event.thread, turn: event.turn, priorTurn: details.priorTurn ?? null, observedModel: modelName(bundle, event.model, event.at), effort: event.effort,
+      rationale: template.rationale, at: event.at, count: tokens, observation,
+      punchline: taskHeadline(bundle, template, details, event, tokens), advice: template.fallback_without_quality_evaluation,
       sources: bundle.sources.filter(source => rule.source_ids.includes(source.id)) }];
   });
 }

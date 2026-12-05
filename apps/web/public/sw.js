@@ -1,4 +1,4 @@
-const CACHE = 'rmt-shell-v8';
+const CACHE = 'rmt-shell-v9';
 const pages = new Set(['/', '/compact', '/roast']);
 const staticFiles = new Set(['/mark.svg', '/manifest.webmanifest', '/icon-192.png', '/icon-512.png']);
 self.addEventListener('install', event => {

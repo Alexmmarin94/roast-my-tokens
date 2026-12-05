@@ -107,7 +107,7 @@ Use a dark default, optional light theme, readable figures, and a single accent.
 
 Store UTC and query half-open intervals `[start, end)`. Calculate boundaries in the chosen zone with daylight saving time. Default to Europe/Madrid and allow changes. The final bucket may be partial. In the roast, Day, Week, Month, and Cycle reuse these intervals. Label Month as `Last 30 days`.
 
-- For Cycle, use a reported start, the stated rolling duration, or a start calculated from the recorded reset and duration. Label the source. If no dates can be established, show **Showing the last 7 days**. Offer **Set cycle start** in the chart and the roast. A custom start applies to that account, window and reset.
+- For Cycle, use a reported start, the stated rolling duration, or a start calculated from the recorded reset and duration. Label the source. If no dates can be established, show **Showing the last 7 days**. Offer **Set cycle start** in the chart and the roast. A custom start applies to that account, window and reset. Keep a recently passed reset as the next range boundary while waiting for a fresh quota reading. In conversation rankings, show the range, the latest measured usage per conversation and separate dated user activity that lacks token measurements.
 - Plot observed tokens throughout Cycle. Show quota readings within the same interval when available. A recent-rate projection requires sufficient readings and confirmed fixed-window semantics.
 - For Today, show measured hourly increments. Where readings are sparse, represent the known span without implying a uniform hourly split.
 - For 7 and 30 days, size all columns against the same token scale. On hover, focus or tap, show the selected day's exact tokens and share. Include both figures in the data table.
@@ -116,11 +116,11 @@ Store UTC and query half-open intervals `[start, end)`. Calculate boundaries in 
 
 ## 6. Pace to reset
 
-Estimate whether the current pace can continue to reset and how much it could change. Treat the result as conditional.
+Lead with how much of the full allowance the user can spend per day or hour until reset. With 50% remaining and four days to go, the daily budget is about 12.5% of the full allowance. Label historical readings. A separate optional projection can compare the recent rate with a reserve when there is continuous coverage.
 
 ### 6.1 Calculation
 
-For each window with stable capacity:
+For the optional reserve projection in a window with stable capacity, use these inputs.
 
 - `u` is the latest percentage used, from 0 to 100.
 - `r` is the percentage-point rise per hour from valid observations in one cycle.
@@ -139,7 +139,8 @@ A negative adjustment means reducing the observed rate by `100 * abs(adjustment)
 | `u=60, h=48, r=1, b=5` | `safeRate≈0.729`, around a 27% reduction. |
 | `u=20, h=48, r=0.5, b=5` | `safeRate≈1.5625`, theoretical headroom of 212.5%. Lead with `Room to spare` and show the large figure in detail. |
 | `u=64, h=48, r=0, b=5` | Show remaining headroom without dividing by zero. |
-| Unknown reset or too few readings | `More readings are needed to estimate your pace.` |
+| One reading with a known reset | Show the remaining budget per day or hour. A recent-rate projection requires several readings. |
+| Unknown reset | Explain that a reset time is needed to calculate the remaining budget. |
 
 ### 6.2 Rate and safeguards
 
@@ -228,7 +229,7 @@ General model documentation helps choose experiments. A claim that money was was
 | R06 | A mechanical request can be implemented by a deterministic local function. | Use the local transformation when it preserves requirements. | The task requires interpretation, external access, or specialist verification. |
 | R07 | High effort accounts for a configured share of observed tokens across enough sessions and the same model offers a lower setting. | Test the lower setting on a future low-risk task. | Availability or comparable observations are missing. |
 
-R01 joins opted-in task evidence to the same turn’s recorded high effort. R12 matches explicit tasks at other effort levels and common engineering requests. R08–R11 use measured token components for workflow suggestions. R07 is retained for historical catalogs. Keep unsupported candidates disabled. Conversation titles alone cannot justify a judgment. Rule confidence follows the evidence and classifier coverage.
+R01 joins opted-in task evidence to the same turn’s recorded high effort. R12 matches explicit tasks at other effort levels and common engineering requests. R08–R11 use measured token components for workflow suggestions. R07 is retained for historical catalogs. Keep unsupported candidates disabled. Conversation titles or token volume alone cannot justify a judgment. A short batch continuation needs a recognized earlier task from the same thread. Show both requests and count only the follow-up turn. Rule confidence follows the evidence and classifier coverage.
 
 ### 9.2 Evaluate alternatives
 

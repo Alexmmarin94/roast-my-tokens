@@ -115,11 +115,11 @@ jobs:
         run: |
           sha256sum *.dmg *.exe RoastMyTokens-catalog.json > SHA256SUMS.txt
           cat > "$RUNNER_TEMP/desktop-notes.md" <<'NOTES'
-          **Top usage** now has an **Exclude** button on every conversation row. **Full period** keeps the original percentage after exclusions. Choose **Included only** to recalculate shares across the conversations still shown. **Restore excluded** brings back individual conversations and their linked agents.
+          **Cycle conversations.** The ranking combines active and archived Codex records, keeps user forks separate, and excludes old counts replayed when a thread reopens. See the date range, most recent measured activity and any local conversations with user turns but missing token counts. A known reset remains the boundary while the next reading is pending.
 
-          **Usage over time** gives the columns more room. Hover, tap, or focus a column for the exact token count and percentage. Seven-day and 30-day views show each day on the same scale.
+          **Quota pace.** See how much of the full allowance you can spend per day or hour. With 50% left for four days, the suggested daily budget is about 12.5% of the weekly allowance.
 
-          **Cycle** automatically uses the selected quota window’s dates and labels an estimated start. When dates are missing, it shows the last seven days. Use **Set cycle start** inside the chart to adjust the date. Install the desktop update to get these dashboard changes.
+          **Roast advice.** A request for another batch can now be matched to the earlier task in that conversation. An intent-review example shows both requests, counts only the follow-up's usage and suggests reusing the review criteria. High token volume alone no longer triggers a handoff recommendation.
 
           **Mac (Apple silicon and Intel, macOS 13 or later)**
 

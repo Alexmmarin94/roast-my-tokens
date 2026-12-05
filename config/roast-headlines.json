@@ -79,6 +79,9 @@
     "There are {words} in the source. When you ask for fields, the rest of the paragraph can wait outside.",
     "{tokens} tokens for a field extraction. The uninvited nouns can wait outside."
   ],
+  "workflow_next_intent_batch/1.0.0": [
+    "You typed {words}. Codex put {tokens} tokens on the tab for the next round of intent reviews. Nice division of labor."
+  ],
   "agent_branches/1.0.1": [
     "{agents} used {share}% of this chat’s tokens. Nice of the parent thread to put its name on the group project."
   ]

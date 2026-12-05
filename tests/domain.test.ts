@@ -128,7 +128,7 @@ test('task roasts rank three daily and five longer-period tips by observed token
 test('the December 5 copy update keeps the prior headlines and each finding’s evidence and advice', () => {
   const cutover = '2026-12-05';
   const previous = catalog.roast_templates.filter(template => template.effective_to === cutover);
-  const updated = catalog.roast_templates.filter(template => template.effective_from === cutover);
+  const updated = catalog.roast_templates.filter(template => template.effective_from === cutover && previous.some(old => old.id === template.id));
   assert.equal(previous.length, 20);
   assert.deepEqual(new Set(updated.map(template => template.id)), new Set(previous.map(template => template.id)));
   for (const old of previous) {
@@ -247,7 +247,7 @@ test('older manual quota readings keep their IDs and merge with the English defa
   assert.equal(quotas[1].account, explicit.account);
 });
 
-test('practical advice uses the recorded turn at ordinary effort and has a measurable fallback', async () => {
+test('practical advice uses the recorded turn at ordinary effort and abstains on totals alone', async () => {
   const { findUsageTips, findWorkflowTips } = await import('../packages/domain/roast.ts');
   const { parseRollout } = await import('../packages/adapters/rollout.ts');
   const { taskRolloutFixture } = await import('../fixtures/synthetic/contracts.ts');
@@ -257,9 +257,8 @@ test('practical advice uses the recorded turn at ordinary effort and has a measu
   assert.equal(tips[0].topic, 'Code review'); assert.equal(tips[0].thread, 'thread');
   assert.match(tips[0].observation, /550 tokens/);
   assert.equal(findWorkflowTips(catalog, ordinary, tasks.map(task => ({ ...task, turn: 'other' })), when, []).length, 0);
-  assert.match(findUsageTips(catalog, ordinary, when, 3)[0].observation, /2,080 observed tokens/);
-  assert.match(findUsageTips(catalog, ordinary.map(event => ({ ...event, origin: 'agents' })), when, 3)[0].observation, /2,080 observed tokens/);
-  assert.deepEqual(findUsageTips(catalog, ordinary, when, 3, false), []);
+  assert.deepEqual(findUsageTips(catalog, ordinary, when, 3), []);
+  assert.deepEqual(findUsageTips(catalog, ordinary.map(event => ({ ...event, origin: 'agents' })), when, 3), []);
   assert.deepEqual(findUsageTips(catalog, [], when, 3), []);
 });
 
@@ -292,9 +291,42 @@ test('explicit agent lineage groups owned activity once and identifies the conve
   const [row] = rankings(events, 'thread', roots);
   assert.equal(roots.get('parcel-night'), sample.root);
   assert.equal(row.id, sample.root); assert.equal(row.threads.size, 3); assert.equal(row.tokens, 14080);
-  const tip = findUsageTips(catalog, events, when, 5, true, roots).find(tip => tip.id === 'R13')!;
+  const tip = findUsageTips(catalog, events, when, 5, roots).find(tip => tip.id === 'R13')!;
   assert.match(tip.observation, /2 linked agents accounted for 12,000 of this conversation’s 14,080/);
   assert.equal(roots.get(tip.thread), sample.root);
   assert.equal(parseRollout(sample.files[0], true, true, null).request, sample.opening);
   assert.equal(parseRollout(sample.files[0], true, true, 'synthetic-task-turn').request, sample.task);
+});
+
+test('cycle starts at a just-passed reset and respects an early renewal observed for this specific window', () => {
+  const prior = quotaFixture({ at: when - HOUR, reset: when - 1000, start: null, used: 95, semantics: 'unknown' });
+  assert.deepEqual(activityCycle(prior, when, 'UTC', null), { start: when - 1000, source: 'last_reset' });
+  const old = quotaFixture({ at: when - 2 * HOUR, used: 90, reset: when + 4 * DAY, start: null });
+  const renewed = quotaFixture({ at: when - HOUR, used: 3, reset: when + 5 * DAY, start: null });
+  const current = { ...renewed, at: when, used: 12 };
+  assert.deepEqual(activityCycle(current, when, 'UTC', null, false, true, [current, old, renewed]), { start: renewed.at, source: 'after_change' });
+  assert.equal(activityCycle(current, when, 'UTC', null, false, true, [{ ...old, account: 'different' }, renewed]).start, current.reset! - 7 * DAY);
+  const event = demoData(when, 'UTC').events[0];
+  const straddles = { ...event, since: when - 2 * HOUR, at: when - 1000 };
+  assert.equal(within([straddles], { start: when - HOUR, end: when }).length, 0);
+});
+
+test('batch advice uses the earlier task and counts only the follow-up, including across saved pages', async () => {
+  const { resetConversations, taskRolloutFixture } = await import('../fixtures/synthetic/contracts.ts');
+  const { parseRollout, selectRollouts } = await import('../packages/adapters/rollout.ts');
+  const { findWorkflowTips, findUsageTips } = await import('../packages/domain/roast.ts');
+  const at = Date.parse('2026-12-05T12:00:00Z'), sample = resetConversations(at);
+  const pages = [sample.batch, sample.review].map(body => parseRollout(body, true, true));
+  const [thread] = selectRollouts(pages);
+  const findings = findWorkflowTips(catalog, thread.events, thread.tasks, at, []);
+  const next = findings.find(row => row.priorTurn)!;
+  assert.equal(next.count, 36040); assert.equal(next.turn, 'batch'); assert.equal(next.priorTurn, 'rubric');
+  assert.match(next.punchline, /You typed 3 words[\s\S]*36,040 tokens/);
+  assert.match(next.advice, /same conversation[\s\S]*mismatch[\s\S]*expected intent/);
+  assert.doesNotMatch(next.advice, /handoff|files|fresh thread|lower effort/);
+  assert.deepEqual(findUsageTips(catalog, thread.events, at, 5), []);
+  const bare = parseRollout(taskRolloutFixture(at, 'unrelated', 'Another batch.').text(), true);
+  assert.deepEqual(findWorkflowTips(catalog, bare.events, bare.tasks, at, []), []);
+  const conflicting = [...thread.tasks, { ...thread.tasks.find(t => t.turn === 'batch')!, priorTurn: 'other' }];
+  assert.equal(findWorkflowTips(catalog, thread.events, conflicting, at, []).some(row => row.priorTurn), false);
 });

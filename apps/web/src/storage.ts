@@ -11,7 +11,7 @@ function openDb() {
   });
 }
 
-export async function localData(change?: Dataset | 'clear'): Promise<Dataset> {
+export async function localData(change?: Dataset | 'clear', discarded: string[] = []): Promise<Dataset> {
   const db = await openDb();
   try {
     return await new Promise((resolve, reject) => {
@@ -23,7 +23,8 @@ export async function localData(change?: Dataset | 'clear'): Promise<Dataset> {
         if (change === 'clear') { store.delete('metadata'); return; }
         try {
           const base = request.result ? importMetadata(request.result) : emptyData;
-          value = change ? { ...mergeData(base, change), events: mergeRolloutEvents(base.events, change.events) } : base;
+          const invalid = new Set(discarded);
+          value = change ? { ...mergeData(base, change), events: mergeRolloutEvents(base.events.filter(row => !invalid.has(row.id)), change.events) } : base;
           if (change) store.put(value, 'metadata');
         } catch { tx.abort(); }
       };
@@ -44,17 +45,21 @@ export function savePreference<T>(name: string, value: T) {
   try { localStorage.setItem('rmt:' + name, JSON.stringify(value)); } catch { /* The current view remains usable without storage. */ }
 }
 
-// v0.5.0 users were offered the published v0.5.1 catalog as an in-place update.
-// Recognize that exact bundle once per app upgrade. A custom import stays selected.
+// Recognize exact release exports once per app upgrade. A custom import stays selected.
+const publishedCatalogs: Record<string, string> = {
+  '0.5.1': '7c04d2215883ca318012693bbb24cab8f487b70c2b9cbbbb0e9982982cf1d258',
+  '0.6.0': 'de80875c35a87665a29009084effdafa4d295e3bae18a8c7138c1df149581372',
+  '0.7.0': '04f178e2e03393fe52d6629c05c5d8017f6fc465d2a7881c035206948847b222',
+};
 export async function upgradeBundledCatalog(version: string) {
   if (readPreference('lastBundledCatalog', '') === version) return;
   const selected = readPreference<{ bundle_version: string } | null>('catalog', null);
-  if (selected?.bundle_version === '0.5.1') {
+  if (selected && Object.hasOwn(publishedCatalogs, selected.bundle_version)) {
     const serialized = JSON.stringify(selected);
     const bytes = new TextEncoder().encode(serialized);
     const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', bytes));
     const hash = Array.from(digest, byte => byte.toString(16).padStart(2, '0')).join('');
-    if (hash === '7c04d2215883ca318012693bbb24cab8f487b70c2b9cbbbb0e9982982cf1d258'
+    if (hash === publishedCatalogs[selected.bundle_version]
       && JSON.stringify(readPreference('catalog', null)) === serialized) {
       savePreference('previousCatalog', selected);
       savePreference('catalog', null);

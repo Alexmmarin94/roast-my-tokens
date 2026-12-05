@@ -11,19 +11,23 @@ const descriptions: Record<ActivityCycle['source'], string> = {
   rolling: 'Rolling window ending now.',
   custom: 'Start set on this device.',
   recent: 'There are no usable cycle dates in your readings yet. You can set the start here.',
+  last_reset: 'Counting from the last reported reset time.',
+  after_change: 'Counting from the first reading after the allowance renewed. The exact reset time was not reported.',
 };
 
 function localMinute(at: number, zone: string) {
   return Temporal.Instant.fromEpochMilliseconds(at).toZonedDateTimeISO(zone).toPlainDateTime().toString({ smallestUnit: 'minute' });
 }
 
-export function CycleRange({ cycle, reading, zone, now, onStart }: {
-  cycle: ActivityCycle; reading?: Quota; zone: string; now: number; onStart: (value: number | null) => void;
+export function CycleRange({ cycle, reading, choices, onWindow, zone, now, onStart }: {
+  cycle: ActivityCycle; reading?: Quota; choices: Quota[]; onWindow: (id: string) => void; zone: string; now: number; onStart: (value: number | null) => void;
 }) {
   const [editing, setEditing] = useState(false);
   const [error, setError] = useState('');
   const date = formatDate(cycle.start, zone, { year: 'numeric', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
   return <section className="cycle-range" aria-label="Activity cycle">
+    {choices.length > 1 && <label className="cycle-window">Quota window <select value={reading?.window ?? ''} onChange={event => onWindow(event.target.value)}>
+      {choices.map(q => <option key={q.window} value={q.window}>{windowLabel(q)}{!q.window.startsWith('codex:') && q.name !== windowLabel(q) ? ' · ' + q.name : ''}</option>)}</select></label>}
     <div className="cycle-summary"><div><strong>{cycle.source === 'recent' ? 'Showing the last 7 days'
       : (reading ? windowLabel(reading) + ' · ' : '') + 'From ' + date}</strong>
       <small>{descriptions[cycle.source]}</small></div>

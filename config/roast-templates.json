@@ -706,5 +706,57 @@
     "punchline": "Your chat has an org chart now. How’s middle management treating you?",
     "fallback_without_quality_evaluation": "Start the next comparable investigation with one agent and one question. Add another only for a separate question, then compare the combined tokens and the findings you actually used.",
     "rationale": "Multiple agents can each read context and produce a separate answer. Their combined usage makes the handoffs worth reviewing."
+  },
+  {
+    "id": "workflow_intent_review",
+    "version": "1.0.0",
+    "status": "active",
+    "source_ids": [
+      "S8"
+    ],
+    "verified_at": "2026-12-05",
+    "effective_from": "2026-12-05",
+    "effective_to": null,
+    "scope": "Local workflow advice tied to a measured request in a specific conversation.",
+    "workflow_kind": "intent_review",
+    "task_label": "Intent review",
+    "punchline": "Intent review. The one meeting where “I know what they meant” actually needs evidence.",
+    "fallback_without_quality_evaluation": "If you only need exceptions, ask for the example, its assigned intent, the expected intent and one reason. Have Codex flag borderline examples for you.",
+    "rationale": "You can verify a suspected misclassification from the example and its two labels. Correct matches can stay out of an exception report."
+  },
+  {
+    "id": "workflow_next_batch",
+    "version": "1.0.0",
+    "status": "active",
+    "source_ids": [
+      "S8"
+    ],
+    "verified_at": "2026-12-05",
+    "effective_from": "2026-12-05",
+    "effective_to": null,
+    "scope": "Local workflow advice tied to a measured request in a specific conversation.",
+    "workflow_kind": "batch_continuation",
+    "task_label": "Next batch",
+    "punchline": "You ordered another round. Codex already has the menu.",
+    "fallback_without_quality_evaluation": "Keep using this conversation. “Another batch” is enough if the result already works. If it repeats the previous recap, try “Same instructions for the next batch. Just give me the new results.”",
+    "rationale": "The earlier request already supplies the instructions. A short follow-up can reuse that work. Asking for only the new results is useful when the recap gets in the way."
+  },
+  {
+    "id": "workflow_next_intent_batch",
+    "version": "1.0.0",
+    "status": "active",
+    "source_ids": [
+      "S8"
+    ],
+    "verified_at": "2026-12-05",
+    "effective_from": "2026-12-05",
+    "effective_to": null,
+    "scope": "Local workflow advice tied to a measured request in a specific conversation.",
+    "workflow_kind": "batch_continuation",
+    "prior_kind": "intent_review",
+    "task_label": "Next batch of intents",
+    "punchline": "One short follow-up ordered a whole round of intent reviews. Your keyboard got the easy job.",
+    "fallback_without_quality_evaluation": "Keep the same conversation. A short follow-up is enough if the results already work. If you only need the exceptions, try “Next batch, same criteria. List each mismatch with the expected intent and why. Flag borderline cases for me.”",
+    "rationale": "Your earlier request set the intent review in motion. Reusing the criteria keeps the batches comparable. An exceptions-only reply gives you a list of decisions to make."
   }
 ]

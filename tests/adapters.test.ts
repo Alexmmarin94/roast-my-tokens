@@ -53,6 +53,21 @@ test('decreasing legacy counters rebase instead of replaying possibly inherited 
   assert.ok(parsed.gaps > 0);
 });
 
+test('a reopened counter and an inherited fork counter cannot move old work to the new cycle', () => {
+  const row = (n: number, type: string, payload: object) => JSON.stringify({ type, ordinal: n, timestamp: new Date(when + n * 1000).toISOString(), payload });
+  const snapshot = (n: number, input: number, last: number) => row(n, 'event_msg', { type: 'token_count',
+    info: { total_token_usage: token(input, 0), last_token_usage: token(last, 0) } });
+  const root = row(0, 'session_meta', { id: 'old' });
+  const older = parseRollout([root, snapshot(2, 999, 999)].join('\n'));
+  const reopened = parseRollout([root, snapshot(18, 999, 999)].join('\n'));
+  const merged = selectRollouts([reopened, older])[0];
+  assert.deepEqual(merged.events.map(event => event.at), [when + 2000]);
+  assert.ok(merged.discarded.includes(reopened.events[0].id));
+  const fork = parseRollout([row(0, 'session_meta', { id: 'fork', thread_source: 'user', forked_from_id: 'old', forked_from_ordinal_exclusive: 4 }),
+    snapshot(2, 999, 999), row(4, 'event_msg', { type: 'task_started', turn_id: 'fork-turn' }), snapshot(5, 999, 999), snapshot(6, 1050, 51)].join('\n'));
+  assert.deepEqual(fork.events.map(event => [event.turn, totalTokens(event)]), [['fork-turn', 51]]);
+});
+
 test('collector reads plain and zstd archives once and notices appended events', async () => {
   const path = await mkdtemp(join(tmpdir(), 'roast-files-'));
   try {
@@ -120,7 +135,8 @@ test('log quota survives missing token info and stays separate from live account
   file.row('event_msg', { type: 'token_count', info: null, rate_limits: { primary: { used_percent: 102.5, window_minutes: 300, resets_at: 1893456000 } } });
   const result = parseRollout(file.text());
   assert.deepEqual(result.quotas.map(row => [row.used, row.account, row.source, row.reset]),
-    [[102.5, 'session:unattributed', 'session_log', 1893456000000], [58, 'session:unattributed', 'session_log', null]]);
+    [[28, 'session:unattributed', 'session_log', 1893456000000], [102.5, 'session:unattributed', 'session_log', 1893456000000],
+      [58, 'session:unattributed', 'session_log', null]]);
   assert.equal(result.events.length, 2);
 });
 
@@ -137,7 +153,7 @@ test('automatic analysis resolves renamed, database and request labels without s
     const index = join(dir, 'session_index.jsonl');
     await writeFile(index, '{"id":"one","thread_name":"Old name"}\n{"id":"one","thread_name":"Release invitation"}\n');
     const scan = createScanner(dir);
-    const basic = await scan(); basic.commit(); assert.deepEqual(basic.insights, { titles: {}, contexts: Object.create(null), tasks: [] });
+    const basic = await scan(); basic.commit(); assert.deepEqual(basic.insights, { titles: {}, contexts: Object.create(null), tasks: [], turns: [] });
     const detailed = await scan(true); detailed.commit();
     assert.deepEqual(detailed.insights.titles, { one: 'Release invitation', two: 'Stored conversation name', three: '¿Puedes traducir al inglés: Nos vemos mañana?' });
     assert.equal(detailed.insights.tasks.length, 3);
@@ -145,7 +161,7 @@ test('automatic analysis resolves renamed, database and request labels without s
     await writeFile(index, '{"id":"one","thread_name":"Renamed invitation"}\n');
     const changed = await scan(true);
     assert.equal(changed.rollouts.length, 0); assert.equal(changed.insights.titles.one, 'Renamed invitation');
-    assert.deepEqual((await scan()).insights, { titles: {}, contexts: Object.create(null), tasks: [] });
+    assert.deepEqual((await scan()).insights, { titles: {}, contexts: Object.create(null), tasks: [], turns: [] });
   } finally { await rm(dir, { recursive: true, force: true }); }
 });
 
@@ -182,5 +198,57 @@ test('resolves a parent outside the scanned period from Codex spawn edges and it
     assert.equal(await scan.requestText(sample.root, null), sample.opening);
     assert.equal(await scan.requestText(sample.root, 'some-other-turn'), null);
     await scan(false); assert.equal(await scan.requestText(sample.root, null), null);
+  } finally { await rm(dir, { recursive: true, force: true }); }
+});
+
+test('reconciles independent pages, user forks and legacy snapshots by the request that actually ran', async () => {
+  const { resetConversations } = await import('../fixtures/synthetic/contracts.ts');
+  const { within, rankings } = await import('../packages/domain/analytics.ts');
+  const { conversationRoots } = await import('../packages/domain/conversations.ts');
+  const sample = resetConversations(when);
+  const pages = [sample.review, sample.batch, sample.fork, sample.idle, sample.replay, sample.review].map(text => parseRollout(text, true, true));
+  const result = selectRollouts(pages), events = result.flatMap(row => row.events);
+  const roots = conversationRoots(events, Object.fromEntries(result.map(row => [row.thread!, row.context])));
+  const cycle = within(events, { start: sample.start, end: when });
+  assert.deepEqual(rankings(cycle, 'thread', roots).map(row => [row.id, row.tokens]), [['review', 36940], ['fork', 500]]);
+  assert.equal(pages[4].discarded.length, 1);
+  assert.deepEqual(result.find(row => row.thread === 'review')?.tasks.find(t => t.turn === 'batch'),
+    { thread: 'review', turn: 'batch', kind: 'batch_continuation', words: 3, priorTurn: 'rubric', priorKind: 'intent_review' });
+  assert.deepEqual(mergeRolloutEvents(pages[0].events, pages[1].events).map(row => row.id), cycle.filter(row => row.thread === 'review').map(row => row.id));
+});
+
+test('counts distinct legacy requests after a ledger record, keeps mirrors once, and bounds cumulative-only deltas', () => {
+  const frame = (type: string, payload: object, at: number) => JSON.stringify({ type, payload, timestamp: new Date(at).toISOString() });
+  const ledger = frame('token_usage_record', {thread_id: 'mixed', response_id: 'r', turn_id: 't', usage: token(90, 10), thread_token_usage: token(990, 110)}, when);
+  const snapshot = (at: number, input: number, output: number, last?: ReturnType<typeof token>) =>
+    frame('event_msg', {type: 'token_count', info: {total_token_usage: token(input, output), last_token_usage: last}}, at);
+  const rows = [frame('session_meta', {id: 'mixed'}, when), frame('turn_context', {turn_id:'t'}, when), ledger,
+    snapshot(when + 1, 990, 110, token(90, 10)), snapshot(when + 2000, 1080, 120, token(90, 10)), snapshot(when + DAY, 1200, 150)];
+  const result = parseRollout(rows.join('\n'));
+  assert.deepEqual(result.events.map(totalTokens), [100, 100, 150]);
+  assert.equal(result.events[2].since, when + 2000);
+});
+
+test('indexed local pages and dated user turns distinguish missing counts from inactive threads', async () => {
+  const { DatabaseSync } = await import('node:sqlite');
+  const dir = await mkdtemp(join(tmpdir(), 'roast-indexed-'));
+  try {
+    await mkdir(join(dir, 'archive'));
+    const path = join(dir, 'archive', 'rollout-indexed.jsonl');
+    await writeFile(path + '.zst', zstdCompressSync(taskRolloutFixture(when, 'indexed').text()));
+    const state = new DatabaseSync(join(dir, 'state_5.sqlite'));
+    state.exec('CREATE TABLE threads(id TEXT, title TEXT, rollout_path TEXT)');
+    state.prepare('INSERT INTO threads VALUES (?,?,?)').run('indexed', 'Found in the index', path);
+    state.prepare('INSERT INTO threads VALUES (?,?,?)').run('missing', 'Only a dated turn', '');
+    state.close();
+    const history = new DatabaseSync(join(dir, 'thread_history_1.sqlite'));
+    history.exec('CREATE TABLE thread_turns(thread_id TEXT, turn_id TEXT, started_at INTEGER, first_user_item_id TEXT)');
+    history.prepare('INSERT INTO thread_turns VALUES (?,?,?,?)').run('missing', 'turn', when / 1000, 'user');
+    history.prepare('INSERT INTO thread_turns VALUES (?,?,?,?)').run('metadata-only', 'turn', when / 1000, null);
+    history.close();
+    const result = await createScanner(dir)(true, when - DAY);
+    assert.equal(result.rollouts[0].thread, 'indexed');
+    assert.equal(result.insights.titles.missing, 'Only a dated turn');
+    assert.deepEqual(result.insights.turns.filter(t => t.thread !== 'indexed'), [{ thread: 'missing', turn: 'turn', at: when }]);
   } finally { await rm(dir, { recursive: true, force: true }); }
 });

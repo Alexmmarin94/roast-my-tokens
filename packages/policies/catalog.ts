@@ -48,7 +48,7 @@ const rule = record.extend({
 });
 const template = record.extend({
   rationale: z.string().min(1).optional(), punchline: z.string(), spicy_punchline: z.string().optional(), fallback_without_quality_evaluation: z.string(),
-  workflow_kind: taskKind.optional(), task_kind: taskKind.optional(), task_label: z.string().min(1).optional(),
+  workflow_kind: taskKind.optional(), prior_kind: taskKind.optional(), task_kind: taskKind.optional(), task_label: z.string().min(1).optional(),
 });
 const bundleSchema = z.object({
   schema_version: z.literal('2.1.0'), bundle_id: id, bundle_version: version,

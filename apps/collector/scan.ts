@@ -1,10 +1,10 @@
-import { conversationTitles, storedOpening } from './titles.ts';
+import { conversationTitles, indexedRolloutPaths, indexedTurns, storedOpening } from './titles.ts';
 import { createReadStream } from 'node:fs';
-import { lstat, opendir } from 'node:fs/promises';
-import { join } from 'node:path';
+import { lstat, opendir, realpath } from 'node:fs/promises';
+import { basename, join, resolve, sep } from 'node:path';
 import { createZstdDecompress } from 'node:zlib';
 import { createInterface } from 'node:readline';
-import { createRolloutParser, selectRollouts } from '../../packages/adapters/rollout.ts';
+import { combinePages, createRolloutParser, rolloutPages } from '../../packages/adapters/rollout.ts';
 import type { Rollout } from '../../packages/adapters/rollout.ts';
 import type { ThreadContexts } from '../../packages/domain/conversations.ts';
 import type { TaskEvidence } from '../../packages/domain/tasks.ts';
@@ -38,22 +38,32 @@ async function parseFile(path: string, inspectTasks = false, readNames = false, 
 
 export function createScanner(root: string) {
   const cache = new Map<string, { signature: string; rollout: Rollout }>();
-  const persisted = new Map<string, Rollout>();
+  const persisted = new Map<string, { pages: Rollout[]; merged: Rollout }>();
   let allowRequests = false;
   let allowedThreads = new Set<string>();
   const pendingRequests = new Map<string, Promise<string | null>>();
-  let selectedPaths = new Map<string, string>();
+  let selectedPaths = new Map<string, string[]>();
   async function scan(inspectTasks = false, since = 0) {
     if (!inspectTasks) allowRequests = false;
     const paths = new Set<string>();
     let errors = 0;
+    const home = await realpath(root).catch(() => resolve(root));
     for (const dir of ['sessions', 'archived_sessions']) {
-      for await (const path of rolloutFiles(join(root, dir), () => { errors++; })) paths.add(path);
+      const source = await realpath(join(root, dir)).catch(() => join(root, dir));
+      for await (const path of rolloutFiles(source, () => { errors++; })) paths.add(path);
+    }
+    // Codex can retain an indexed page elsewhere inside the selected home.
+    for (const indexed of await indexedRolloutPaths(root)) {
+      const path = resolve(home, indexed);
+      if (!path.startsWith(home + sep) || !/^rollout-.*\.jsonl(?:\.zst)?$/.test(basename(path)) || paths.has(path)) continue;
+      for (const candidate of path.endsWith('.zst') ? [path] : [path, path + '.zst']) {
+        const canonical = await realpath(candidate).catch(() => null);
+        if (canonical?.startsWith(home + sep) && canonical === candidate) paths.add(canonical);
+      }
     }
     const parsed: Rollout[] = [];
     const pathByRollout = new Map<Rollout, string>();
-    for (const path of paths) {
-      if (path.endsWith('.zst') && paths.has(path.slice(0, -4))) continue;
+    for (const path of [...paths].sort()) {
       try {
         const stat = await lstat(path);
         if (!stat.isFile() || stat.isSymbolicLink()) continue;
@@ -73,15 +83,22 @@ export function createScanner(root: string) {
       }
     }
     for (const path of cache.keys()) if (!paths.has(path)) cache.delete(path);
-    const chosen = selectRollouts(parsed);
-    selectedPaths = new Map(chosen.flatMap(rollout => {
-      const file = pathByRollout.get(rollout);
-      return file && rollout.thread ? [[rollout.thread, file] as const] : [];
-    }));
-    const changed = chosen.filter(rollout => persisted.get(rollout.thread!) !== rollout);
+    const groups = rolloutPages(parsed);
+    const chosen: Rollout[] = [], changed: Rollout[] = [];
+    selectedPaths = new Map();
+    for (const [thread, pages] of groups) {
+      const previous = persisted.get(thread);
+      const same = previous?.pages.length === pages.length && pages.every((page, i) => page === previous.pages[i]);
+      const merged = same ? previous.merged : combinePages(pages);
+      chosen.push(merged);
+      if (!same) changed.push(merged);
+      selectedPaths.set(thread, [...pages].sort((a, b) => (a.events[0]?.at ?? Infinity) - (b.events[0]?.at ?? Infinity)).map(page => pathByRollout.get(page)!));
+    }
     const recent = inspectTasks ? chosen.filter(rollout => rollout.events.some(event => event.at >= since)) : [];
     const byId = new Map(chosen.map(item => [item.thread!, item]));
-    const relevant = new Set(recent.map(item => item.thread!));
+    const recordedTurns = inspectTasks ? [...await indexedTurns(root, since), ...chosen.flatMap(page => page.turns.filter(t => t.at >= since))] : [];
+    const turns = new Map(recordedTurns.map(t => [JSON.stringify([t.thread, t.turn]), t]));
+    const relevant = new Set([...recent.map(item => item.thread!), ...recordedTurns.map(t => t.thread)]);
     const contexts: ThreadContexts = Object.create(null);
     for (const id of relevant) {
       const info = byId.get(id)?.context;
@@ -95,48 +112,58 @@ export function createScanner(root: string) {
     }
     allowedThreads = relevant;
     allowRequests = inspectTasks;
-    return { insights: { titles: Object.fromEntries(titles), contexts, tasks: recent.flatMap(item => {
+    return { insights: { titles: Object.fromEntries(titles), contexts, turns: [...turns.values()], tasks: recent.flatMap(item => {
       const turns = new Set(item.events.filter(event => event.at >= since && event.turn).map(event => event.turn));
       return item.tasks.filter(task => turns.has(task.turn));
     }) },
       quotas: changed.flatMap(item => item.quotas), rollouts: changed, files: paths.size, gaps: errors + parsed.reduce((sum, item) => sum + item.gaps, 0),
-      commit() { for (const rollout of changed) persisted.set(rollout.thread!, rollout); } };
+      commit() {
+        for (const rollout of changed) persisted.set(rollout.thread!, { pages: groups.get(rollout.thread!)!, merged: rollout });
+        for (const id of persisted.keys()) if (!groups.has(id)) persisted.delete(id);
+      } };
   };
 
   async function analyze(threads: string[]) {
     const tasks: TaskEvidence[] = [];
     let scanned = 0;
     for (const thread of threads) {
-      const file = selectedPaths.get(thread);
-      if (!file) continue;
-      try {
+      const pages: Rollout[] = [];
+      for (const file of selectedPaths.get(thread) ?? []) try {
         const stat = await lstat(file);
         if (!stat.isFile() || stat.isSymbolicLink()) continue;
         const rollout = await parseFile(file, true);
         if (rollout.thread !== thread) continue;
-        tasks.push(...rollout.tasks);
-        scanned++;
+        pages.push(rollout);
       } catch {
         // A selected file may have moved or been removed since the metadata scan.
       }
+      if (pages.length) { tasks.push(...combinePages(pages).tasks); scanned++; }
     }
     return { tasks, scanned };
   }
 
   async function requestText(id: string, turn: string | null) {
     if (!allowRequests || !allowedThreads.has(id)) return null;
-    const file = selectedPaths.get(id);
-    if (!file || !(await lstat(file).catch(() => null))?.isFile()) return turn === null ? storedOpening(root, id) : null;
-    const key = JSON.stringify([file, id, turn]);
+    const files = selectedPaths.get(id) ?? [];
+    const key = JSON.stringify([files, id, turn]);
     let pending = pendingRequests.get(key);
     if (!pending) {
-      pending = parseFile(file, true, true, turn).then(entry => allowRequests && entry.thread === id
-        ? entry.request ?? (turn === null && !entry.context.isAgent ? storedOpening(root, id) : null) : null)
-        .finally(() => pendingRequests.delete(key));
+      pending = (async () => {
+        for (const file of files) {
+          if (!allowRequests || !allowedThreads.has(id)) return null;
+          if (!(await lstat(file).catch(() => null))?.isFile()) continue;
+          const entry = await parseFile(file, true, true, turn).catch(() => null);
+          if (entry?.thread === id && entry.request) return entry.request;
+        }
+        return turn === null ? storedOpening(root, id) : null;
+      })().then(value => allowRequests && allowedThreads.has(id) ? value : null).finally(() => pendingRequests.delete(key));
       pendingRequests.set(key, pending);
     }
     return pending;
   }
 
-  return Object.assign(scan, { analyze, requestText });
+  function discardedReadings() {
+    return [...persisted.values()].flatMap(({ merged }) => merged.discarded);
+  }
+  return Object.assign(scan, { analyze, requestText, discardedReadings });
 }

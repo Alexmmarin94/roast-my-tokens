@@ -13,6 +13,10 @@ export const usageSchema = z.object({
   provenance: z.enum(['locally_observed', 'synthetic']),
   account: identifier.nullable(),
   method: z.enum(['response', 'cumulative_delta', 'synthetic']),
+  counter: z.object({ input: count, output: count }).optional(),
+  openingSnapshot: z.literal(true).optional(),
+  // A legacy difference without a matching per-request reading spans two observations.
+  since: unix.optional(),
 });
 export const quotaSchema = z.object({
   id: identifier, at: unix, account: identifier, window: identifier, name: z.string().max(120),
