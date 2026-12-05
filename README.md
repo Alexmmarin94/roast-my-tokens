@@ -111,12 +111,12 @@ Open the [demo on port 4174](http://127.0.0.1:4174). For development, `npm run d
 | --- | --- |
 | Quota | A provider or manual reading for one limit window. |
 | Observed tokens | Input plus output in visible sessions. Cached input and reasoning are subsets when recorded. |
-| Pace | Mean percentage points used per day and the difference from an even-use baseline. Short windows use hourly units. A separate recent-rate forecast requires continuous readings and a confirmed fixed cycle. |
+| Pace | The remaining allowance divided by the time to reset, shown per day or per hour. A saved reading gives the budget as of its timestamp. |
 | Roast | An experiment worth trying based on recorded effort and settings available in Codex. Individual savings and quality require separate evidence. |
 
-A weekly allowance has an even-use reference of 14.3 percentage points per day. At the end of day three, 50% used is 7.1 points above that reference. The comparison uses the duration and reset supplied by the provider. A session-log reading is historical and its comparison is dated to that reading.
+When the start of the window can be established or estimated, the card also compares your average use so far with the remaining budget. The optional recent-rate projection needs a confirmed fixed window and continuous readings.
 
-The conversation ranking counts linked agent usage once. Expand a conversation to see direct and delegated totals. An imported conversation appears alongside device data when the collector has no records for that thread. ChatGPT and Work appear in quota readings if the provider includes them in the reported limit. Product and conversation breakdowns for those services need a separate source. [Data coverage and local verification](docs/data-feasibility.md)
+The conversation ranking counts linked agent usage once. Expand a conversation to see direct and delegated totals. An import can supply missing responses for a conversation already on the device. Matching records count once. ChatGPT and Work can contribute to the account quota. Conversation breakdowns cover the activity available on this device or in imported records. [Data coverage and local verification](docs/data-feasibility.md)
 
 ## Work on the project
 
