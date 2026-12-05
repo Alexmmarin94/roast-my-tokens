@@ -44,6 +44,24 @@ export function savePreference<T>(name: string, value: T) {
   try { localStorage.setItem('rmt:' + name, JSON.stringify(value)); } catch { /* The current view remains usable without storage. */ }
 }
 
+// v0.5.0 users were offered the published v0.5.1 catalog as an in-place update.
+// Recognize that exact bundle once per app upgrade. A custom import stays selected.
+export async function upgradeBundledCatalog(version: string) {
+  if (readPreference('lastBundledCatalog', '') === version) return;
+  const selected = readPreference<{ bundle_version: string } | null>('catalog', null);
+  if (selected?.bundle_version === '0.5.1') {
+    const serialized = JSON.stringify(selected);
+    const bytes = new TextEncoder().encode(serialized);
+    const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', bytes));
+    const hash = Array.from(digest, byte => byte.toString(16).padStart(2, '0')).join('');
+    if (hash === '7c04d2215883ca318012693bbb24cab8f487b70c2b9cbbbb0e9982982cf1d258'
+      && JSON.stringify(readPreference('catalog', null)) === serialized) {
+      savePreference('previousCatalog', selected);
+      savePreference('catalog', null);
+    }
+  }
+  savePreference('lastBundledCatalog', version);
+}
 
 export async function savedCollection(change?: Dataset | 'clear'): Promise<Dataset> {
   const db = await openDb();

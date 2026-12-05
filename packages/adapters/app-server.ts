@@ -89,7 +89,7 @@ async function openCodex(executable: string, onMessage?: (method: string, params
   });
   function close() { reader.close(); child.stdin.end(); child.kill(); fail(); }
   try {
-    await request('initialize', { clientInfo: { name: 'roast-my-tokens', title: 'RoastMyTokens', version: '0.5.1' } });
+    await request('initialize', { clientInfo: { name: 'roast-my-tokens', title: 'RoastMyTokens', version: '0.6.0' } });
     child.stdin.write('{"method":"initialized"}\n');
     return { request, close, closed: completed.promise };
   } catch (error) { close(); throw error; }

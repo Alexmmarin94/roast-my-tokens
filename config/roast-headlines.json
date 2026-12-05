@@ -1,0 +1,85 @@
+{
+  "scientific_committee/1.2.1": [
+    "You put {model} on {effort} effort to translate {words} into {language}. Did each word need its own interpreter?",
+    "You put {model} on {effort} effort to translate {words}. Did each word need its own interpreter?",
+    "{model} on {effort} effort for a short translation. Who else had to sign off, the UN?"
+  ],
+  "red_pen/1.2.1": [
+    "You put {model} on {effort} effort to check {subject} in {words}. Did one of those words ask for a lawyer?",
+    "You put {model} on {effort} effort to proofread {words}. Did one of them ask for a lawyer?",
+    "{tokens} tokens for a copy edit at {effort} effort. Did the red pen ask for legal representation?"
+  ],
+  "naming_board/1.2.1": [
+    "You supplied both labels. The replacement is {words}. Was {model} on {effort} effort there to officiate the christening?",
+    "Both labels were in the prompt. {tokens} tokens for the swap. Did the old label have to give two weeks’ notice?"
+  ],
+  "packing_crate/1.2.1": [
+    "You put {model} on {effort} effort to turn {from} into {to}. The data changed clothes and somehow got a wardrobe department.",
+    "{model} on {effort} effort for a format change. Did the commas request an armored escort?"
+  ],
+  "executive_retreat/1.2.1": [
+    "You put {model} on {effort} effort to turn {words} into {subject}. Who’s taking minutes on the minutes?",
+    "You put {model} on {effort} effort to shorten {words}. You held a meeting to cut down on meetings.",
+    "{model} on {effort} effort to shorten a note. Who’s taking minutes on the minutes?"
+  ],
+  "search_party/1.2.1": [
+    "You put {model} on {effort} effort to find {subject} in {words}. How much of a head start did the {subject} get?",
+    "You sent {model} looking for fields in {words} at {effort} effort. That’s quite a search party for a pocket-sized haystack.",
+    "{tokens} tokens to extract fields from a short text. How far did you think they could run?"
+  ],
+  "repeated_input/1.0.1": [
+    "This chat took in {tokens} input tokens across {records}. At this point the context window deserves its own luggage carousel."
+  ],
+  "visible_output/1.0.1": [
+    "{tokens} output tokens outside reasoning in one record. Put a “Jump to recipe” button up top and you’ve got a food blog."
+  ],
+  "reasoning/1.0.1": [
+    "{tokens} reasoning tokens in one record. At some point the train of thought became the entire rail network."
+  ],
+  "baseline/1.0.1": [
+    "At {tokens} tokens, this chat took first place for the period. A bold move in a race nobody told you to enter."
+  ],
+  "workflow_debugging/1.0.1": [
+    "Your {subject} got {tokens} tokens of detective work. Get a failing example before the nearest innocent line gets framed.",
+    "This debugging turn put {tokens} tokens on the case. The bug had better have an alibi."
+  ],
+  "workflow_write_tests/1.0.1": [
+    "You ordered {subject}. That turn used {tokens} tokens. Make one fail on the old code before anyone orders the cake.",
+    "A test-writing turn used {tokens} tokens. Make one of those tests fail on the old code before you let it give itself a gold star."
+  ],
+  "workflow_code_review/1.0.1": [
+    "Your {subject} review clocked {tokens} tokens. If the verdict is “LGTM,” ask for the page numbers.",
+    "Your code review rang up {tokens} tokens. If the verdict is “LGTM,” ask for the page numbers."
+  ],
+  "workflow_short_translation/1.0.1": [
+    "You asked for {words} in {language}. Name the audience too, or Grandma might get the embassy version.",
+    "You asked for a translation of {words}. Name the audience too, or Grandma might get the embassy version.",
+    "{tokens} tokens went into a short translation. Give it a tone, or Grandma might get the embassy version."
+  ],
+  "workflow_copy_edit/1.0.1": [
+    "You asked for {subject} fixes in {words}. Keep the red pen on a leash or the whole sentence will come back with a new personality.",
+    "The copy edit was {words}. Keep the red pen on a leash or your typo will come back with a new personality.",
+    "Your copy edit clocked {tokens} tokens. Keep the red pen on a leash or your typo will come back with a new personality."
+  ],
+  "workflow_label_change/1.0.1": [
+    "The new label is {words}. If the diff needs a scrollbar, that button has hired a publicist.",
+    "You gave the model both labels and the turn used {tokens} tokens. If the diff needs a scrollbar, that button has hired a publicist."
+  ],
+  "workflow_format_conversion/1.0.1": [
+    "You asked for {from} as {to}. Same data, new outfit. Count the rows before a column walks off with the silverware.",
+    "Your format change logged {tokens} tokens. Count the rows before a column walks off with the silverware."
+  ],
+  "workflow_short_summary/1.0.1": [
+    "You asked for {subject} from {words}. If that sentence needs a table of contents, send it back.",
+    "You asked for the short version of {words}. If the answer needs a short version of its own, send it back.",
+    "{tokens} tokens on a summary request. If the answer needs a short version of its own, send it back."
+  ],
+  "workflow_field_extraction/1.0.1": [
+    "You asked for {subject} from {words}. If the answer starts with an essay, the essay is trespassing.",
+    "There are {words} in the source. When you ask for fields, the rest of the paragraph can wait outside.",
+    "{tokens} tokens for a field extraction. The uninvited nouns can wait outside."
+  ],
+  "agent_branches/1.0.1": [
+    "{agents} used {share}% of this chat’s tokens. Nice of the parent thread to put its name on the group project."
+  ]
+}

@@ -150,6 +150,12 @@ main { padding-top: 37px; }
 .product-legend i.product-unattributed { background: #6c6d63; }
 .ranking-caption { min-height: 25px; display: flex; justify-content: space-between; align-items: center; color: var(--muted); font-size: 10px; gap: 5px; }
 .privacy-toggle { padding-inline: 5px; color: var(--muted); }
+.ranking-caption, .ranking-actions { flex-wrap: wrap; }
+.ranking-actions { display: flex; align-items: center; gap: 4px 12px; }
+#excluded-conversations { margin: 4px 0 10px; padding: 0 10px; list-style: none; border: 1px solid var(--line); border-radius: 8px; }
+#excluded-conversations li { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding-block: 4px; font-size: 12px; overflow-wrap: anywhere; }
+#excluded-conversations li + li { border-top: 1px solid var(--line); }
+#excluded-conversations button { flex-shrink: 0; }
 .privacy-toggle[aria-pressed='true'] { color: var(--accent); }
 .rank-item { border-top: 1px solid #303028; }
 .rank-row { display: grid; grid-template-columns: 19px minmax(90px, 1.1fr) minmax(44px, .7fr) 65px 14px; align-items: center; gap: 9px; text-align: left; width: 100%; border: 0; color: var(--text); background: transparent; padding: 8px 0; }

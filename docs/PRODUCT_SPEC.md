@@ -187,9 +187,9 @@ Aim for 40–90 words of visible explanation, excluding labels. Write the punchl
 
 Synthetic example for an observed effort pattern:
 
-> **You put a short translation through peer review. Was the dictionary too much of a loose cannon?**
+> **You put GPT-6.2 Astra on high effort to translate 6 words into French. Did each word need its own interpreter?**
 >
-> A sample session used high effort to translate a one-line greeting. Try an available lighter configuration for the next similar task, state the target locale and tone, and ask for the translation only.
+> The sample request was “Translate to French: Your parcel is ready for collection.” Try an available lighter configuration for the next similar task, state the target locale and tone, and ask for the translation only.
 
 Synthetic example for a future speed detector:
 
@@ -339,7 +339,8 @@ Store changing knowledge in versioned, validated configuration.
 | `config/rate-cards.json` and `config/api-rate-cards.json` | Credit and API pricing by applicable scope and effective date. |
 | `config/quota-policies.json` | Windows, pools, and published rules with explicit unknowns. |
 | `config/recommendation-rules.json` | Evidence requirements, exclusions, experiments, and sources. |
-| `config/roast-templates.json` | English punchlines and explanations. Calculated prices and percentages come from evidence. |
+| `config/roast-templates.json` | Fallback punchlines, advice and explanations. |
+| `config/roast-headlines.json` | English headlines keyed to a template version. Placeholders draw on the matched turn or usage pattern. |
 | `config/sources.json` | Official URLs, verification dates, scope, and fingerprints when available. |
 | `packages/policies/catalog.ts` | Validation and compatibility rules. |
 

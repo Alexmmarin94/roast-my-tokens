@@ -56,8 +56,11 @@ test('installed app opens its own local dashboard with demo mode absent', { time
       assert.equal(await window.locator('.token-bar').count(), 3);
       await window.getByRole('button').filter({ hasText: fixture.title }).click();
       await window.getByText('Agent · Night handoffs · 4,600 tokens').waitFor();
+      await window.getByRole('button', { name: 'Exclude conversation', exact: true }).click();
+      await window.getByRole('button', { name: 'Restore ' + fixture.title, exact: true }).click();
+      await window.getByText('Agent · Night handoffs · 4,600 tokens').waitFor();
       await window.getByRole('button', { name: 'Roast my usage' }).click();
-      await window.getByRole('heading', { name: 'You put a short translation through peer review. Was the dictionary too much of a loose cannon?' }).waitFor();
+      await window.getByRole('heading', { name: 'You put GPT-6.2 Astra on high effort to translate 6 words into French. Did each word need its own interpreter?' }).waitFor();
       await window.getByText(fixture.task, { exact: true }).waitFor();
       await window.getByText('2 linked agents accounted for 12,000 of this conversation’s 14,080 observed tokens (85%).').waitFor();
     } finally { await desktop.close(); }

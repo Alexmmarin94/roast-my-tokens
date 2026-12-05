@@ -1,6 +1,7 @@
 import { DAY, HOUR, periodInterval } from '../../packages/domain/analytics.ts';
 import type { Availability, Dataset, Experience, Quota, UsageEvent } from '../../packages/domain/data.ts';
 import type { TaskEvidence } from '../../packages/domain/tasks.ts';
+import { describeTask } from '../../packages/domain/tasks.ts';
 
 export const demoAvailability: Availability[] = [
   { id: 'gpt-6.2-astra', name: 'GPT-6.2 Astra', efforts: ['low', 'medium', 'high', 'xhigh'] },
@@ -8,21 +9,27 @@ export const demoAvailability: Availability[] = [
   { id: 'gpt-6.1-terra', name: 'GPT-6.1 Terra', efforts: ['low', 'medium', 'high'] },
 ];
 const sessions = [
-  ['gpt-6.2-astra', 'Translate a one-line greeting', 'codex', 160, 'high', 'short_translation'],
-  ['gpt-6.2-astra', 'Clean up typos in a sentence', 'codex', 103, 'high', 'copy_edit'],
-  ['gpt-6.2-astra', 'Change the sign-in button label', 'codex', 95, 'high', 'label_change'],
-  ['gpt-6.2-astra', 'Convert a tiny CSV to JSON', 'work', 78, 'xhigh', 'format_conversion'],
-  ['gpt-6.2-astra', 'Summarize a project note', 'chat', 52, 'high', 'short_summary'],
-  ['gpt-6.2-astra', 'Extract headings from a note', 'codex', 43, 'high', 'field_extraction'],
+  ['gpt-6.2-astra', 'Translate a one-line greeting', 'codex', 160, 'high', 'Translate to French: See you tomorrow.'],
+  ['gpt-6.2-astra', 'Clean up typos in a sentence', 'codex', 103, 'high', 'Fix only the spelling: The invitaton is ready.'],
+  ['gpt-6.2-astra', 'Change the sign-in button label', 'codex', 95, 'high', 'Change the button label from "Continue" to "Sign in".'],
+  ['gpt-6.2-astra', 'Convert a tiny CSV to JSON', 'work', 78, 'xhigh', 'Convert this CSV to JSON: name,quantity\nPlum,2'],
+  ['gpt-6.2-astra', 'Summarize a project note', 'chat', 52, 'high', 'Summarize this note in one sentence: The workshop moved to Thursday so the whole team can attend.'],
+  ['gpt-6.2-astra', 'Extract headings from a note', 'codex', 43, 'high', 'Extract only headings from this note: Schedule and Agenda'],
   ['gpt-6.2-sol', 'Review the authentication design', 'codex', 120, 'medium', null],
   ['gpt-6.1-terra', 'Plan the next sprint', 'work', 52, 'low', null],
   ['gpt-6.2-sol', 'Compare two migration strategies', 'agents', 53, 'xhigh', null],
 ] as const;
 
+const tasks = sessions.map(session => session[5] && describeTask(session[5]));
+export function demoRequest(thread: string) {
+  const index = /^demo-(\d+)$/.exec(thread)?.[1];
+  return index === undefined ? null : sessions[Number(index)]?.[5] ?? null;
+}
+
 export function demoTasks(events: UsageEvent[]): TaskEvidence[] {
   return events.flatMap(event => {
-    const kind = sessions[Number(event.thread.split('-').at(-1))]?.[5];
-    return kind && event.turn ? [{ thread: event.thread, turn: event.turn, kind }] : [];
+    const task = tasks[Number(event.thread.split('-').at(-1))];
+    return task && event.turn ? [{ thread: event.thread, turn: event.turn, ...task }] : [];
   });
 }
 

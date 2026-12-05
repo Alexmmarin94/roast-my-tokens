@@ -95,12 +95,48 @@ test('the December 5 copy update keeps the prior headlines and each finding’s 
   }
   const { events } = demoData(when, 'Europe/Madrid');
   const at = Date.parse(cutover + 'T00:00:00Z');
-  const run = (now: number) => findRoasts(catalog, events, demoTasks(events), demoAvailability, now, 'week');
+  const staticCatalog = { ...catalog, roast_headlines: {} };
+  const run = (now: number) => findRoasts(staticCatalog, events, demoTasks(events), demoAvailability, now, 'week');
   const before = run(at - 1);
   const after = run(at);
   assert.match(before[0].punchline, /scientific committee/);
   assert.match(after[0].punchline, /short translation through peer review/);
   assert.deepEqual(after.map(({ punchline, ...finding }) => finding), before.map(({ punchline, ...finding }) => finding));
+});
+
+test('headlines use the selected turn, omit unknown details and keep legacy catalog copy', async () => {
+  const { parseRollout } = await import('../packages/adapters/rollout.ts');
+  const { taskRolloutFixture } = await import('../fixtures/synthetic/contracts.ts');
+  const { describeTask } = await import('../packages/domain/tasks.ts');
+  const { findWorkflowTips } = await import('../packages/domain/roast.ts');
+  const now = Date.parse('2026-12-05T12:00:00Z');
+  const { events, tasks } = parseRollout(taskRolloutFixture(now, 'example', 'Traduce al inglés: Nos vemos mañana.').text(), true);
+  const other = { ...tasks[0], turn: 'unrelated', words: 78, language: 'German' as const };
+  const result = findRoasts(catalog, events, [other, ...tasks], [], now, 'week')[0];
+  assert.equal(result.punchline, 'You put GPT-6.2 Astra on high effort to translate 3 words into English. Did each word need its own interpreter?');
+  assert.equal(result.exampleTokens, 550);
+  const conflict = findRoasts(catalog, events, [...tasks, { ...other, turn: tasks[0].turn }], [], now, 'week')[0];
+  assert.doesNotMatch(conflict.punchline, /words|German|English|\{/);
+  assert.match(conflict.punchline, /short translation/);
+  const unknown = describeTask('Translate “Hello” into Klingon.')!;
+  assert.equal(unknown.words, 1); assert.equal(unknown.language, undefined);
+  const singular = findRoasts(catalog, events, [{ ...unknown, turn: tasks[0].turn, thread: 'example' }], [], now, 'week')[0];
+  assert.match(singular.punchline, /translate 1 word\./);
+  assert.deepEqual(describeTask('Convierte esta tabla a JSON: a,b'), { kind: 'format_conversion', from: 'table', to: 'JSON' });
+  assert.deepEqual(describeTask('Cambia la etiqueta de «Anterior» a «Guardar borrador».'), { kind: 'label_change', words: 2 });
+  assert.deepEqual(describeTask('Extrae las fechas de esta lista: Lunes o martes por la tarde.'), { kind: 'field_extraction', subject: 'dates', words: 6 });
+  assert.deepEqual(describeTask('Investigate the timeout: the log mentions an exception'), { kind: 'debugging', subject: 'timeout' });
+  assert.deepEqual(describeTask('Review the patch: this test mentions a pull request'), { kind: 'code_review', subject: 'patch' });
+  const workflow = findWorkflowTips(catalog, events, tasks, now, [])[0];
+  assert.match(workflow.punchline, /3 words in English/);
+  const { roast_headlines, ...legacy } = catalog;
+  const migrated = validateCatalog({ ...legacy, schema_version: '2.0.0' });
+  assert.match(findRoasts(migrated, events, tasks, [], now, 'week')[0].punchline, /through peer review/);
+  const key = 'scientific_committee/1.2.1';
+  const edited = validateCatalog({ ...catalog, roast_headlines: { ...roast_headlines, [key]: ['The turn recorded {tokens} tokens.'] } });
+  assert.equal(findRoasts(edited, events, tasks, [], now, 'week')[0].punchline, 'The turn recorded 550 tokens.');
+  assert.throws(() => validateCatalog({ ...catalog, roast_headlines: { [key]: ['{guessed_cost}'] } }), /placeholder/);
+  assert.throws(() => validateCatalog({ ...catalog, roast_headlines: { missing: ['{tokens} tokens'] } }), /unknown template/);
 });
 
 test('task detector requires narrow requests with supplied input and skips ambiguous or sensitive work', () => {
@@ -142,13 +178,13 @@ test('tariff guards reject unknown validity, billing and components', () => {
 });
 
 test('legacy catalog exports keep their policy records and use English roast copy', () => {
-  const { roast_templates: templates, ...bundle } = structuredClone(catalog);
+  const { roast_templates: templates, roast_headlines: _headlines, ...bundle } = structuredClone(catalog);
   const legacyTemplates = templates.map(template => ({
     ...template, punchline: 'Legacy fixture copy', fallback_without_quality_evaluation: 'Legacy fixture advice',
   }));
   const old = { ...bundle, schema_version: '1.0.0', roast_templates_es: legacyTemplates };
   const migrated = validateCatalog(old);
-  assert.equal(migrated.schema_version, '2.0.0');
+  assert.equal(migrated.schema_version, '2.1.0');
   assert.deepEqual(migrated.recommendation_rules, catalog.recommendation_rules);
   assert.deepEqual(migrated.rate_cards, catalog.rate_cards);
   assert.deepEqual(migrated.roast_templates, templates);

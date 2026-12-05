@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { taskKind } from '../domain/tasks.ts';
+import { validHeadline } from '../domain/headlines.ts';
 import manifest from '../../config/manifest.json' with { type: 'json' };
 import models from '../../config/models.json' with { type: 'json' };
 import credits from '../../config/rate-cards.json' with { type: 'json' };
@@ -7,6 +8,7 @@ import api from '../../config/api-rate-cards.json' with { type: 'json' };
 import quotas from '../../config/quota-policies.json' with { type: 'json' };
 import recommendations from '../../config/recommendation-rules.json' with { type: 'json' };
 import templates from '../../config/roast-templates.json' with { type: 'json' };
+import headlines from '../../config/roast-headlines.json' with { type: 'json' };
 import sources from '../../config/sources.json' with { type: 'json' };
 
 const id = z.string().regex(/^[A-Za-z0-9._-]+$/);
@@ -49,7 +51,7 @@ const template = record.extend({
   workflow_kind: taskKind.optional(), task_kind: taskKind.optional(), task_label: z.string().min(1).optional(),
 });
 const bundleSchema = z.object({
-  schema_version: z.literal('2.0.0'), bundle_id: id, bundle_version: version,
+  schema_version: z.literal('2.1.0'), bundle_id: id, bundle_version: version,
   app_defaults: z.object({
     timezone: z.string(), reserve_percentage_points: z.number().min(0).max(100),
     stale_after_seconds: z.number().positive(), pace_lookback_hours: z.number().positive(),
@@ -64,16 +66,20 @@ const bundleSchema = z.object({
     reset_at: z.iso.datetime().nullable(), allowance_capacity: z.number().positive().nullable(), model_weights: z.null(),
   })),
   recommendation_rules: z.array(rule), roast_templates: z.array(template),
+  roast_headlines: z.record(z.string(), z.array(z.string().min(1).max(500).refine(validHeadline, 'Unknown or malformed headline placeholder.')).min(1)),
   sources: z.array(z.object({ id, url: z.url({ protocol: /^https$/ }), verified_at: date, scope: z.string().min(1) })),
 }).strict();
 
-const legacyBundleSchema = bundleSchema.omit({ schema_version: true, roast_templates: true }).extend({
+const legacyBundleSchema = bundleSchema.omit({ schema_version: true, roast_templates: true, roast_headlines: true }).extend({
   schema_version: z.literal('1.0.0'), roast_templates_es: z.array(template),
 });
 
 export type Catalog = z.infer<typeof bundleSchema>;
 
 function parseBundle(input: unknown): Catalog {
+  if (input && typeof input === 'object' && 'schema_version' in input && input.schema_version === '2.0.0') {
+    return bundleSchema.parse({ ...input, schema_version: '2.1.0', roast_headlines: {} });
+  }
   if (!input || typeof input !== 'object' || !('schema_version' in input) || input.schema_version !== '1.0.0') {
     return bundleSchema.parse(input);
   }
@@ -85,7 +91,7 @@ function parseBundle(input: unknown): Catalog {
     return { ...entry, punchline: current.punchline,
       fallback_without_quality_evaluation: current.fallback_without_quality_evaluation };
   });
-  return bundleSchema.parse({ ...legacy, schema_version: '2.0.0', roast_templates: english });
+  return bundleSchema.parse({ ...legacy, schema_version: '2.1.0', roast_templates: english, roast_headlines: {} });
 }
 
 function checkUnique<T>(rows: T[], key: (row: T) => string) {
@@ -94,6 +100,8 @@ function checkUnique<T>(rows: T[], key: (row: T) => string) {
 
 export function validateCatalog(input: unknown): Catalog {
   const bundle = parseBundle(input);
+  const templateKeys = new Set(bundle.roast_templates.map(item => item.id + '/' + item.version));
+  if (Object.keys(bundle.roast_headlines).some(key => !templateKeys.has(key))) throw new Error('Headline refers to an unknown template version.');
   new Intl.DateTimeFormat('en', { timeZone: bundle.app_defaults.timezone });
   checkUnique(bundle.sources, (source) => source.id);
   for (const group of [bundle.models, bundle.rate_cards, bundle.api_rate_cards, bundle.quota_policies, bundle.recommendation_rules, bundle.roast_templates]) {
@@ -145,7 +153,7 @@ export function validateCatalog(input: unknown): Catalog {
 
 export const catalog = validateCatalog({
   ...manifest, models, rate_cards: credits, api_rate_cards: api, quota_policies: quotas,
-  recommendation_rules: recommendations, roast_templates: templates, sources,
+  recommendation_rules: recommendations, roast_templates: templates, roast_headlines: headlines, sources,
 });
 
 export function modelName(bundle: Catalog, id: string | null, observedAt: number, fallback?: string) {

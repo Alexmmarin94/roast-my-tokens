@@ -21,7 +21,7 @@ RoastMyTokens has no app telemetry. Its roast rules run locally and send no prom
 
 The screenshots use a synthetic account and sessions in the local dashboard.
 
-![Weekly quota, daily pace, seven calendar days of activity, and a conversation with two linked agents](docs/images/dashboard-demo.png)
+![Weekly quota, daily pace, seven days of activity and an individual Restore button in the conversation ranking](docs/images/dashboard-demo.png)
 
 <details>
 <summary>See an example roast</summary>
@@ -81,11 +81,11 @@ Once connected, open **Roast me** and choose a period. The dashboard automatical
 
 Each finding names the conversation and links back to its usage breakdown. It shows what happened, why it matters, and what to try. For a recognized task, the example can display the actual request from that turn. For delegated work, the card identifies the parent conversation and the agent that supplied the example.
 
-To focus on the other conversations, expand a row under **Top usage → By conversation** and choose **Exclude conversation**. The choice persists across views and app restarts. To bring them all back, open **Settings → Display and privacy → Restore excluded conversations**. The number on the button shows how many you excluded.
+Expand a row under **Top usage → By conversation** and choose **Exclude conversation**. Its name appears with a **Restore** button. To bring one back later, open **Restore excluded (N)** next to **Hide titles** and choose **Restore** on that conversation. Its linked agents return with it. Settings also lets you restore all exclusions at once.
 
 A matched task can yield a model, effort, or workflow suggestion. For other conversations, recorded input, output, or reasoning can support a practical tip. Open **How we got this tip** to see how the app linked the task, reasoning effort, and tokens. It is an experiment for next time. The app has not measured individual savings or tested the alternative’s quality.
 
-To update the roast copy in an existing v0.5.0 installation, download the catalog and select it under **Settings → Model and rules catalog → Import catalog JSON**. [Download the v0.5.1 catalog](https://github.com/Alexmmarin94/roast-my-tokens/releases/download/v0.5.1/RoastMyTokens-catalog.json)
+The roast uses the measured example. A translation can supply the number of source words, target language, model and effort. A delegation roast can quote the number of linked agents and their share of that conversation’s tokens. To get these headlines and the individual restore buttons on v0.5.x, install the current desktop app. [Desktop downloads](https://github.com/Alexmmarin94/roast-my-tokens/releases/latest)
 
 ## Browser demo build
 

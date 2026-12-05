@@ -115,9 +115,11 @@ jobs:
         run: |
           sha256sum *.dmg *.exe RoastMyTokens-catalog.json > SHA256SUMS.txt
           cat > "$RUNNER_TEMP/desktop-notes.md" <<'NOTES'
-          All 20 roast headlines have new English punchlines. A copy edit at high effort gets “You brought a forensics team to a copy edit. Bag the comma, detective.” Open the card to see the actual conversation, the observation and what to try next.
+          In **Top usage → By conversation**, choose **Restore excluded (N)** next to **Hide titles**. Each excluded conversation has its own **Restore** button, including conversations excluded in earlier versions. Restoring a conversation brings its linked agents back into the breakdown.
 
-          **Already using v0.5.0?** For the new roasts, download **RoastMyTokens-catalog.json** and select it in **Settings → Model and rules catalog → Import catalog JSON**. Both installers below include the catalog.
+          Roasts now use the example’s measurements. For the sample request “Translate to French: Your parcel is ready for collection,” the headline reads “You put GPT-6.2 Astra on high effort to translate 6 words into French. Did each word need its own interpreter?”
+
+          **Upgrading from v0.5.x** — Install the desktop app for both changes. It picks up the official v0.5.1 catalog upgrade automatically and keeps custom catalogs selected. The standalone JSON is for catalog imports in v0.6.0 and later.
 
           **Mac (Apple silicon and Intel, macOS 13 or later)**
 

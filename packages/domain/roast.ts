@@ -1,7 +1,8 @@
 import { totalTokens } from './data.ts';
 import type { Availability, UsageEvent } from './data.ts';
 import type { Period } from './analytics.ts';
-import type { TaskEvidence, TaskKind } from './tasks.ts';
+import type { TaskDetails, TaskEvidence, TaskKind } from './tasks.ts';
+import { renderHeadline } from './headlines.ts';
 import { modelName } from '../policies/catalog.ts';
 import type { Catalog } from '../policies/catalog.ts';
 
@@ -15,13 +16,26 @@ function activeAt(now: number) {
 }
 
 function taskByTurn(tasks: TaskEvidence[]) {
-  const evidence = new Map<string, TaskKind | null>();
+  const evidence = new Map<string, TaskDetails | null>();
   for (const task of tasks) {
     const key = turnKey(task.thread, task.turn);
-    if (!evidence.has(key)) evidence.set(key, task.kind);
-    else if (evidence.get(key) !== task.kind) evidence.set(key, null);
+    const previous = evidence.get(key);
+    if (previous === undefined) evidence.set(key, task);
+    else if (previous?.kind !== task.kind) evidence.set(key, null);
+    else if (previous.words !== task.words || previous.language !== task.language || previous.subject !== task.subject || previous.from !== task.from || previous.to !== task.to) {
+      evidence.set(key, { kind: task.kind });
+    }
   }
   return evidence;
+}
+
+function taskHeadline(bundle: Catalog, template: Catalog['roast_templates'][number], task: TaskDetails | null | undefined, event: UsageEvent, tokens: number) {
+  const words = task?.words;
+  return renderHeadline(bundle.roast_headlines[template.id + '/' + template.version], template.punchline, {
+    model: event.model ? modelName(bundle, event.model, event.at) : undefined, effort: event.effort ?? undefined, tokens: tokens.toLocaleString('en'),
+    words: words ? words + (words === 1 ? ' word' : ' words') : undefined,
+    subject: task?.subject, language: task?.language, from: task?.from, to: task?.to,
+  });
 }
 
 export function findRoasts(bundle: Catalog, events: UsageEvent[], tasks: TaskEvidence[], available: Availability[], now: number, period: Period) {
@@ -37,7 +51,7 @@ export function findRoasts(bundle: Catalog, events: UsageEvent[], tasks: TaskEvi
     if (!event.turn || !event.model || !event.effort || !rule.high_efforts.includes(event.effort)
       || (event.provenance !== 'synthetic' && event.origin !== 'codex')) continue;
     const key = turnKey(event.thread, event.turn);
-    const kind = evidence.get(key);
+    const kind = evidence.get(key)?.kind;
     if (!kind || !templates.has(kind)) continue;
     const group = matched.get(kind) ?? { total: 0, turns: new Set<string>(), examples: new Map(), records: new Set<string>() };
     if (group.records.has(event.id)) continue;
@@ -66,7 +80,7 @@ export function findRoasts(bundle: Catalog, events: UsageEvent[], tasks: TaskEvi
       kind, id: rule.id + ':' + kind, version: rule.version, catalogVersion: bundle.bundle_version,
       topic: template.task_label!, observedModel: modelName(bundle, event.model, event.at), effort: event.effort!, tokens: group.total,
       exampleTokens: total, at: event.at, thread: event.thread, turn: event.turn, rationale: template.rationale, tasks: group.turns.size, records: group.records.size,
-      punchline: template.punchline, alternative,
+      punchline: taskHeadline(bundle, template, evidence.get(turnKey(event.thread, event.turn!)), event, total), alternative,
       advice: template.fallback_without_quality_evaluation.replace('{available_alternative}', alternative ?? 'a lower effort setting if your picker offers one'),
       sources: bundle.sources.filter(source => rule.source_ids.includes(source.id)),
     };
@@ -108,9 +122,15 @@ export function findUsageTips(bundle: Catalog, events: UsageEvent[], now: number
     if (!group || (rule.pattern === 'baseline' && (tips.length || !slots || !allowBaseline))) continue;
     const { rows, count, example } = group;
     const quantity = new Intl.NumberFormat('en').format(count);
+    const agentShare = Math.round(100 * count / group.total);
+    const punchline = renderHeadline(bundle.roast_headlines[template.id + '/' + template.version], template.punchline, {
+      tokens: quantity, records: rows.length + (rows.length === 1 ? ' usage record' : ' usage records'),
+      agents: rule.pattern === 'agent_branches' ? group.agents + (group.agents === 1 ? ' agent' : ' agents') : undefined,
+      share: rule.pattern === 'agent_branches' ? agentShare.toString() : undefined,
+    });
     let observation: string;
     switch (rule.pattern) {
-      case 'agent_branches': observation = `${group.agents} linked agents accounted for ${quantity} of this conversation’s ${group.total.toLocaleString('en')} observed tokens (${Math.round(100 * count / group.total)}%).`; break;
+      case 'agent_branches': observation = `${group.agents} linked agents accounted for ${quantity} of this conversation’s ${group.total.toLocaleString('en')} observed tokens (${agentShare}%).`; break;
       case 'repeated_input': {
         const cache = rows.every(row => row.tokens.cached != null) ? rows.reduce((n, row) => n + row.tokens.cached!, 0) : null;
         observation = `${quantity} input tokens across ${rows.length} usage records.` + (cache == null ? ' The cached share is unknown.' : ` ${cache.toLocaleString('en')} were recorded as cached input.`);
@@ -121,7 +141,7 @@ export function findUsageTips(bundle: Catalog, events: UsageEvent[], now: number
       default: observation = `${quantity} observed tokens across ${rows.length} usage ${rows.length === 1 ? 'record' : 'records'}, the highest conversation total for this period.`;
     }
     tips.push({ evidence: 'Usage pattern', id: rule.id, version: rule.version, catalogVersion: bundle.bundle_version, topic: template.task_label,
-      thread: example.thread, turn: example.turn, observedModel: modelName(bundle, example.model, example.at), effort: example.effort, rationale: template.rationale, at: example.at, count, observation, punchline: template.punchline,
+      thread: example.thread, turn: example.turn, observedModel: modelName(bundle, example.model, example.at), effort: example.effort, rationale: template.rationale, at: example.at, count, observation, punchline,
       advice: template.fallback_without_quality_evaluation, sources: bundle.sources.filter(source => rule.source_ids.includes(source.id)) });
   }
   return tips.sort((a, b) => b.count - a.count).slice(0, Math.max(0, slots));
@@ -135,7 +155,7 @@ export function findWorkflowTips(bundle: Catalog, events: UsageEvent[], tasks: T
   const matches = new Map<TaskKind, { event: UsageEvent; tokens: number; total: number }>();
   for (const event of events) {
     if (!event.turn || event.origin !== 'codex') continue;
-    const kind = evidence.get(turnKey(event.thread, event.turn));
+    const kind = evidence.get(turnKey(event.thread, event.turn))?.kind;
     const tokens = totalTokens(event);
     if (!kind || alreadyCovered.includes(kind) || !tokens) continue;
     const prior = matches.get(kind);
@@ -149,7 +169,7 @@ export function findWorkflowTips(bundle: Catalog, events: UsageEvent[], tasks: T
     return [{ evidence: 'Task request', id: rule.id + ':' + kind, version: rule.version, catalogVersion: bundle.bundle_version,
       topic: template.task_label, thread: event.thread, turn: event.turn, observedModel: modelName(bundle, event.model, event.at), effort: event.effort, rationale: template.rationale, at: event.at, count: tokens,
       observation: `${amount} tokens in a usage record from a turn requesting ${template.task_label?.toLowerCase()}.`,
-      punchline: template.punchline, advice: template.fallback_without_quality_evaluation,
+      punchline: taskHeadline(bundle, template, evidence.get(turnKey(event.thread, event.turn!)), event, tokens), advice: template.fallback_without_quality_evaluation,
       sources: bundle.sources.filter(source => rule.source_ids.includes(source.id)) }];
   });
 }

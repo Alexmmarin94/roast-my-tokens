@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Activity, ArrowLeft, ArrowRight, BarChart3, CalendarClock, ChevronDown, ChevronRight, Clock3, Database, EyeOff, Flame, Gauge, LayoutDashboard, Maximize, Minimize, RefreshCw, Settings2 } from 'lucide-react';
+import { Activity, ArrowLeft, ArrowRight, BarChart3, CalendarClock, ChevronDown, ChevronRight, Clock3, Database, EyeOff, Flame, Gauge, LayoutDashboard, Maximize, Minimize, RefreshCw, Settings2, Undo2 } from 'lucide-react';
 import { catalog, modelName, validateCatalog } from '../../../packages/policies/catalog.ts';
 import { currentQuotaWindows, estimatePace, latestWindows, periodInterval, periods, quotaSegment, rankings, tokenBuckets, within } from '../../../packages/domain/analytics.ts';
 import type { Period } from '../../../packages/domain/analytics.ts';
@@ -11,7 +11,7 @@ import type { Rollout } from '../../../packages/adapters/rollout.ts';
 import { RequestExcerpt } from './RequestExcerpt.tsx';
 import { parseRollout, selectRollouts } from '../../../packages/adapters/rollout.ts';
 import { findRoasts, findUsageTips, findWorkflowTips, roastLimit } from '../../../packages/domain/roast.ts';
-import { demoAvailability, demoData, demoTasks } from '../../../fixtures/synthetic/demo.ts';
+import { demoAvailability, demoData, demoRequest, demoTasks } from '../../../fixtures/synthetic/demo.ts';
 import { Pace } from './Pace.tsx';
 import { QuotaWindows, readingTime } from './QuotaWindows.tsx';
 import { ActivityChart } from './Charts.tsx';
@@ -101,6 +101,14 @@ export default function App() {
   const [privateMode, setPrivateMode] = useState(() => readPreference('privacy', false));
   const [reserve, setReserve] = useState(() => readPreference('reserve', catalog.app_defaults.reserve_percentage_points));
   const [exclude, setExclude] = useState<string[]>(() => readPreference('excluded', []));
+  const [showExcluded, setShowExcluded] = useState(false);
+  const rankFocus = useRef<string | null>(null);
+  useEffect(() => {
+    if (!rankFocus.current) return;
+    const target = document.getElementById(rankFocus.current) ?? document.getElementById('toggle-excluded') ?? document.getElementById('toggle-titles');
+    target?.focus();
+    rankFocus.current = null;
+  }, [exclude]);
   const [bundle, setBundle] = useState(readCatalog);
   const [now, setNow] = useState(Date.now);
   const [demoClock] = useState(now);
@@ -250,7 +258,13 @@ export default function App() {
   const volume = active.reduce((sum, item) => sum + totalTokens(item), 0);
   const buckets = tokenBuckets(active, interval, period, zone, mode === 'demo');
   const rankRows = rankings(active, rank, roots);
+  const hasExcludedActivity = !rankRows.length && exclude.length > 0 && within(data.events, interval).length > 0;
   const rankLimit = showAll ? rankRows.length : compact ? 3 : 5;
+  const visibleRanks = rankRows.slice(0, rankLimit).map((row, index) => ({ row, index }));
+  if (rank === 'thread' && opened && !showAll) {
+    const index = rankRows.findIndex(row => row.id === opened);
+    if (index >= rankLimit) visibleRanks.push({ row: rankRows[index], index });
+  }
   const activityProducts = Object.entries(active.reduce<Partial<Record<keyof typeof productLabels, number>>>((products, row) => {
     products[row.origin] = (products[row.origin] ?? 0) + totalTokens(row);
     return products;
@@ -268,11 +282,14 @@ export default function App() {
     return `Codex account ${id.slice(0, 5).toUpperCase()}`;
   };
   const alias = (id: string) => 'Session ' + id.replace(/^demo-/, '0').slice(-6).toUpperCase();
-  const conversations = useMemo(() => new Map(rankings(events, 'thread').map(row => [row.id, row])), [events]);
+  const conversations = useMemo(() => new Map(rankings(data.events, 'thread').map(row => [row.id, row])), [data.events]);
+  const demoThreads = useMemo(() => new Set(demo.events.map(row => row.thread)), [demo]);
+  const excludedConversations = browserDemo ? exclude.filter(id => mode === 'demo' ? demoThreads.has(id) : conversations.has(id) || !demoThreads.has(id)) : exclude;
   const threadLabel = (id: string) => {
     if (privateMode) return alias(id);
     const row = conversations.get(id);
-    const title = (captureFiles && autoInsights ? insights.titles[id] : undefined) ?? importTitles[id] ?? row?.title;
+    const title = (mode === 'local' && captureFiles && autoInsights ? insights.titles[id] : undefined)
+      ?? (mode === 'local' ? importTitles[id] : undefined) ?? row?.title;
     if (title) return title;
     const info = contexts[id];
     if (info?.agent) return info.agent;
@@ -280,7 +297,8 @@ export default function App() {
     return [kind, info?.project, id.slice(-8)].filter(Boolean).join(' · ');
   };
   const readRequest = useCallback(async (id: string, turn: string | null) => {
-    if (privateMode || mode === 'demo') return null;
+    if (privateMode) return null;
+    if (mode === 'demo') return demoRequest(id);
     if (availableCollector && autoInsights && captureFiles) {
       const response = await fetch('/api/request', { method: 'POST', credentials: 'same-origin', cache: 'no-store',
         headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(turn ? [id, turn] : [id]) });
@@ -528,11 +546,22 @@ export default function App() {
                 <button aria-pressed={rank === 'thread'} onClick={() => { setRank('thread'); setOpened(null); setShowAll(false); }} type="button">By conversation</button>
               </div></div>
             <div className="ranking-caption"><span>{periods.find(item => item.id === period)?.detail} · {sourceLabel}</span>
-              <button type="button" className="text-button privacy-toggle" aria-pressed={privateMode} aria-label={privateMode ? 'Show conversation titles' : 'Hide conversation titles'} onClick={() => setPrivate(!privateMode)}><EyeOff size={15}/>{rank === 'thread' && (privateMode ? 'Show titles' : 'Hide titles')}</button></div>
+              <div className="ranking-actions"><button id="toggle-titles" type="button" className="text-button privacy-toggle" aria-pressed={privateMode} aria-label={privateMode ? 'Show conversation titles' : 'Hide conversation titles'} onClick={() => setPrivate(!privateMode)}><EyeOff size={15}/>{rank === 'thread' && (privateMode ? 'Show titles' : 'Hide titles')}</button>
+                {rank === 'thread' && excludedConversations.length > 0 && <button id="toggle-excluded" type="button" className="text-button" aria-expanded={showExcluded} aria-controls="excluded-conversations" onClick={() => setShowExcluded(!showExcluded)}>
+                  <Undo2 size={15}/> Restore excluded ({excludedConversations.length})
+                </button>}
+              </div></div>
+            {rank === 'thread' && excludedConversations.length > 0 && <ul id="excluded-conversations" aria-label="Excluded conversations" hidden={!showExcluded}>
+              {excludedConversations.map(id => <li key={id}><span>{threadLabel(id)}</span><button id={'restore-thread-' + id} type="button" className="text-button"
+                aria-label={'Restore ' + threadLabel(id)} onClick={() => {
+                  rankFocus.current = 'thread-' + id;
+                  setOpened(id); setExclusions(exclude.filter(thread => thread !== id));
+                }}><Undo2 size={14}/> Restore</button></li>)}
+            </ul>}
             {rankRows.length ? <div className={rank === 'thread' ? 'ranking-list thread-ranking' : 'ranking-list'}>
-              {rankRows.slice(0, rankLimit).map((row, i) => <div className="rank-item" key={row.id}><button className="rank-row" id={rank === 'thread' ? 'thread-' + row.id : undefined} type="button" aria-expanded={opened === row.id}
+              {visibleRanks.map(({ row, index }) => <div className="rank-item" key={row.id}><button className="rank-row" id={rank === 'thread' ? 'thread-' + row.id : undefined} type="button" aria-expanded={opened === row.id}
                 onClick={() => setOpened(opened === row.id ? null : row.id)}>
-                <span className="rank-index">{String(i + 1).padStart(2, '0')}</span>
+                <span className="rank-index">{String(index + 1).padStart(2, '0')}</span>
                 <span className="rank-name"><strong>{rank === 'model' ? displayName(row.model, row.observedAt) : threadLabel(row.id)}</strong>
                   <small>{rank === 'thread' && !privateMode && contexts[row.id]?.project ? contexts[row.id].project + ' · ' : ''}{[...row.origins].map(origin => productLabels[origin]).join(' · ')}</small></span>
                 <span className="rank-bar" aria-hidden="true"><i style={{ width: pct(row.tokens / rankRows[0].tokens * 100) }}/></span>
@@ -554,10 +583,13 @@ export default function App() {
                 </>}
                 <p>Effort · {[...row.effort].map(([key, value]) => `${key} (${formatTokens(value)})`).join(', ')}</p>
                 <p>Speed · {[...row.speed].map(([key, value]) => `${key} (${formatTokens(value)})`).join(', ')}</p>
-                {rank === 'thread' && <button className="button secondary" onClick={() => setExclusions([...exclude, row.id])} type="button">Exclude conversation</button>}
+                {rank === 'thread' && <button className="button secondary" onClick={() => {
+                  rankFocus.current = 'restore-thread-' + row.id;
+                  setOpened(null); setShowExcluded(true); setExclusions([...exclude, row.id]);
+                }} type="button">Exclude conversation</button>}
               </div>}</div>)}
-            </div> : <div className="ranking-empty"><span>No usage recorded in this period.</span>
-              {mode === 'local' && <button className="text-button" type="button" onClick={() => setSettings(true)}>Add data <ArrowRight size={14}/></button>}</div>}
+            </div> : <div className="ranking-empty"><span>{hasExcludedActivity ? 'All conversations with activity in this period are excluded.' : 'No usage recorded in this period.'}</span>
+              {mode === 'local' && !hasExcludedActivity && <button className="text-button" type="button" onClick={() => setSettings(true)}>Add data <ArrowRight size={14}/></button>}</div>}
             {rankRows.length > (compact ? 3 : 5) && <button className="text-button all-rows" type="button" onClick={() => setShowAll(!showAll)}>{showAll ? 'Show fewer' : 'Show all'} <ChevronRight size={14}/></button>}
             {mode === 'local' && collection?.data.events.length && imported.events.length ? <p className="helper">Device records take priority when an imported conversation overlaps.</p> : null}
           </section>

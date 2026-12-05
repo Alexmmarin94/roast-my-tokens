@@ -107,7 +107,7 @@ test('task classification is opt-in and links only to observed usage in the same
   const metadata = parseRollout(file.text());
   const reviewed = parseRollout(file.text(), true);
   assert.deepEqual(metadata.tasks, []);
-  assert.deepEqual(reviewed.tasks, [{ thread: 'task-thread', turn: 'synthetic-task-turn', kind: 'short_translation' }]);
+  assert.deepEqual(reviewed.tasks, [{ thread: 'task-thread', turn: 'synthetic-task-turn', kind: 'short_translation', words: 3, language: 'French' }]);
   assert.equal(reviewed.events.filter(event => event.turn === 'synthetic-task-turn').length, 1);
   assert.ok(!JSON.stringify(reviewed).includes('PRIVATE SYNTHETIC TEXT'));
   assert.equal(parseRollout(taskRolloutFixture(when, 'child', undefined, true).text(), true).tasks.length, 0);

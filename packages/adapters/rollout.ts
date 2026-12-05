@@ -2,8 +2,8 @@ import { sessionLimits } from './limits.ts';
 import { userRequest, displayTitle, savedTitle, previewTitle, projectName } from '../domain/conversations.ts';
 import { usageSchema } from '../domain/data.ts';
 import type { UsageEvent, Quota } from '../domain/data.ts';
-import { detectTask } from '../domain/tasks.ts';
-import type { TaskEvidence, TaskKind } from '../domain/tasks.ts';
+import { describeTask } from '../domain/tasks.ts';
+import type { TaskEvidence, TaskDetails } from '../domain/tasks.ts';
 
 type Tokens = UsageEvent['tokens'];
 type Row = Record<string, unknown>;
@@ -46,20 +46,20 @@ export function createRolloutParser(inspectTasks = false, readNames = false, req
   let thread: string | null = null, parent: string | null = null, inherited = false, agent = false, boundary: number | null = null;
   let previous: Tokens | null = null, currentModel: string | null = null, effort: string | null = null, speed: string | null = null;
   let turn: string | null = null;
-  const taskKinds = new Map<string, TaskKind | null>();
-  const alternateKinds = new Map<string, TaskKind | null>();
+  const taskKinds = new Map<string, TaskDetails | null>();
+  const alternateKinds = new Map<string, TaskDetails | null>();
   const quotas = new Map<string, Quota>();
   let preview: string | null = null;
   let explicitTitle: string | null = null;
   const context: ThreadContext = {};
   let requestedText: string | null = null;
   let gaps = 0;
-  function recordMessage(text: string, attachments: boolean, source: Map<string, TaskKind | null>) {
+  function recordMessage(text: string, attachments: boolean, source: Map<string, TaskDetails | null>) {
     const request = userRequest(text);
     if (!request) return;
     if (readNames) preview ??= previewTitle(request);
     if (requestedTurn !== undefined && (requestedTurn === null || turn === requestedTurn)) requestedText ??= request;
-    if (turn) source.set(turn, !source.has(turn) && !attachments ? detectTask(request) : null);
+    if (turn) source.set(turn, !source.has(turn) && !attachments ? describeTask(request) : null);
   }
   let ownerSeen = false;
   const ledger = new Map<string, { event: UsageEvent; counter: string | null }>();
@@ -186,7 +186,7 @@ export function createRolloutParser(inspectTasks = false, readNames = false, req
     const prefix = legacy.filter(row => !ownerSeen || (owned.length > 0 && row.event.at < first - 5000 && !counters.has(row.counter)));
     const unexplained = ownerSeen ? legacy.filter(row => row.event.at >= first - 5000 && !counters.has(row.counter)).length : 0;
     const recognized = new Map([...alternateKinds, ...taskKinds]);
-    const tasks = thread ? [...recognized].flatMap(([turn, kind]) => kind ? [{ thread: thread!, turn, kind }] : []) : [];
+    const tasks = thread ? [...recognized].flatMap(([turn, details]) => details ? [{ thread: thread!, turn, ...details }] : []) : [];
     return { thread, events: [...prefix.map(row => row.event), ...owned.map(row => row.event)], gaps: gaps + unexplained, owned: ownerSeen, context, request: requestedText, tasks, quotas: [...quotas.values()], preview: readNames && !inherited ? explicitTitle ?? preview : null };
   }
   return { push, result, get requestedText() { return requestedText; } };

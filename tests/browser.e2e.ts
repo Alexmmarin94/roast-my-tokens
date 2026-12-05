@@ -106,7 +106,7 @@ test('production dashboard works across viewports with local and offline data', 
       if (Date.now() >= Date.parse('2026-12-05T00:00:00Z')) {
         await page.getByRole('button', { name: 'Roast my usage' }).click();
         assert.equal(await page.getByRole('button', { name: 'Analyze selected sessions' }).count(), 0);
-        await page.getByRole('heading', { name: 'You put a short translation through peer review. Was the dictionary too much of a loose cannon?' }).waitFor();
+        await page.getByRole('heading', { name: 'You put GPT-6.2 Astra on high effort to translate 4 words into French. Did each word need its own interpreter?' }).waitFor();
         await page.getByText('How we got this tip', { exact: true }).first().click();
         await page.getByText('Savings and quality are untested.', { exact: false }).first().waitFor();
         await page.getByRole('button', { name: 'Back to dashboard' }).click();
@@ -151,8 +151,30 @@ test('browser demo handles imports without collector or third-party requests', {
       await page.clock.setFixedTime(date);
       await page.goto(origin);
       assert.equal(await page.locator('html').getAttribute('lang'), 'en');
+      await page.getByRole('button', { name: 'By conversation' }).click();
+      const greeting = 'Translate a one-line greeting', edit = 'Clean up typos in a sentence';
+      const row = (name: string) => page.locator('.rank-row').filter({ hasText: name });
+      for (const name of [greeting, edit]) {
+        await row(name).click();
+        await page.getByRole('button', { name: 'Exclude conversation', exact: true }).click();
+        await page.getByRole('list', { name: 'Excluded conversations' }).getByRole('button', { name: 'Restore ' + name }).waitFor();
+        assert.equal(await row(name).count(), 0);
+      }
+      await page.getByRole('button', { name: 'Hide conversation titles' }).click();
+      assert.doesNotMatch(await page.getByRole('list', { name: 'Excluded conversations' }).innerText(), /greeting|typos/);
+      await page.reload();
+      await page.getByRole('button', { name: 'By conversation' }).click();
+      await page.getByRole('button', { name: 'Restore excluded (2)' }).click();
+      await page.getByRole('button', { name: 'Show conversation titles' }).click();
+      await page.getByRole('button', { name: 'Restore ' + greeting, exact: true }).click();
+      await row(greeting).waitFor();
+      assert.equal(await row(edit).count(), 0);
+      await page.getByRole('button', { name: 'Restore excluded (1)' }).waitFor();
+      await page.getByRole('button', { name: 'Restore ' + edit, exact: true }).click();
+      await row(edit).waitFor();
+      assert.equal(await page.getByRole('button', { name: /Restore excluded/ }).count(), 0);
       await page.getByRole('button', { name: 'Roast my usage' }).click();
-      await page.getByRole('heading', { name: 'You put a short translation through peer review. Was the dictionary too much of a loose cannon?' }).waitFor();
+      await page.getByRole('heading', { name: 'You put GPT-6.2 Astra on high effort to translate 3 words into French. Did each word need its own interpreter?' }).waitFor();
       assert.equal(await page.locator('.finding').count(), 5);
       await page.getByRole('button', { name: 'Day', exact: true }).click();
       assert.equal(await page.locator('.finding').count(), 3);
@@ -213,7 +235,7 @@ test('one desktop connection uses the last recorded quota, completes sign-in and
       await writeFile(marker, 'completed');
       await page.getByLabel('58% used').waitFor();
       await page.getByRole('button', { name: 'Roast my usage' }).click();
-      const heading = page.getByRole('heading', { name: 'You put a short translation through peer review. Was the dictionary too much of a loose cannon?' });
+      const heading = page.getByRole('heading', { name: 'You put GPT-6.2 Astra on high effort to translate 3 words into English. Did each word need its own interpreter?' });
       await heading.waitFor();
       assert.match(await page.locator('.finding').first().innerText(), /Local invitation draft/);
       await page.reload(); await heading.waitFor();
@@ -274,14 +296,19 @@ test('dashboard shows daily bars, one-reading pace and the root conversation beh
       await page.getByRole('button', { name: 'Read full request' }).click();
       await page.locator('blockquote').getByText(fixture.opening, { exact: true }).waitFor();
       await page.getByRole('button', { name: 'Roast my usage' }).click();
-      const agent = page.getByRole('article').filter({ has: page.getByRole('heading', { name: 'Your chat has an org chart now. How’s middle management treating you?' }) });
+      const agent = page.getByRole('article').filter({ has: page.getByRole('heading', { name: '2 agents used 85% of this chat’s tokens. Nice of the parent thread to put its name on the group project.' }) });
       await agent.getByText('2 linked agents accounted for 12,000 of this conversation’s 14,080 observed tokens (85%).').waitFor();
       await agent.getByRole('heading', { name: 'Why this matters' }).waitFor();
-      const translation = page.getByRole('article').filter({ has: page.getByRole('heading', { name: /short translation through peer review/ }) });
+      const translation = page.getByRole('article').filter({ has: page.getByRole('heading', { name: /to translate 6 words into French/ }) });
       await translation.getByText(fixture.task, { exact: true }).waitFor();
       await agent.getByRole('button', { name: fixture.title }).click();
       await page.getByRole('heading', { name: fixture.title, exact: true }).waitFor();
       assert.equal(await row.getAttribute('aria-expanded'), 'true');
+      await page.getByRole('button', { name: 'Exclude conversation', exact: true }).click();
+      await page.getByText('All conversations with activity in this period are excluded.').waitFor();
+      await page.getByRole('button', { name: 'Restore ' + fixture.title, exact: true }).click();
+      await page.getByText('Agent · Eastern routes · 7,400 tokens').waitFor();
+      await page.getByText('Agent · Night handoffs · 4,600 tokens').waitFor();
       await page.getByRole('button', { name: 'Hide conversation titles' }).click();
       await page.getByRole('button', { name: 'Roast my usage' }).click();
       assert.doesNotMatch(await page.locator('main').innerText(), /weekend couriers|night dispatcher|parcel is ready for collection|Eastern routes/);
